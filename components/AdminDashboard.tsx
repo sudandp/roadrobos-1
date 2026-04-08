@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { type AdminUser, type Bike, type BikeUnit, type Offer, type Enquiry, AvailabilityStatus, type Review, type Transaction, type Employee, type SiteContent, type Role, type Application, type PickupLocation, type LocationStatus } from '../types';
-import { CogIcon, LogoutIcon, PencilAltIcon, UsersIcon, ViewGridIcon, XIcon, MenuAlt2Icon, ClipboardListIcon, LocationMarkerIcon, TagIcon, MailIcon, TrashIcon, PlusIcon, StarIcon, CreditCardIcon, DocumentCheckIcon, DocumentDownloadIcon, ChartBarIcon } from './icons/Icons';
+import { CogIcon, LogoutIcon, PencilAltIcon, UsersIcon, ViewGridIcon, XIcon, MenuAlt2Icon, ClipboardListIcon, LocationMarkerIcon, TagIcon, MailIcon, TrashIcon, PlusIcon, StarIcon, CreditCardIcon, DocumentCheckIcon, DocumentDownloadIcon, ChartBarIcon, ShieldCheckIcon, EyeIcon, CheckCircleIcon, BanIcon } from './icons/Icons';
 import Card from './Card';
 import { GradientStatCard, OutlinedStatCard } from './shared/GradientStatCard';
 import { adminRoles } from '../constants';
@@ -122,7 +122,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
         switch (activePanel) {
             case 'bookings': return <BookingManagementPanel />;
             case 'fleet': return <BikeManagementPanel fleet={bikes} setFleet={setBikes} bikeUnits={bikeUnits} />;
-            case 'locations': return <LocationManagementPanel locations={locations} setLocations={setLocations} />;
+            case 'locations': return <LocationManagementPanel locations={locations} setLocations={setLocations} bikeUnits={bikeUnits} />;
             case 'offers': return <OfferManagementPanel offers={offers} setOffers={setOffers} />;
             case 'enquiries': return <EnquiryManagementPanel enquiries={enquiries} setEnquiries={setEnquiries} />;
             case 'reviews': return <ReviewManagementPanel reviews={reviews} setReviews={setReviews} />;
@@ -207,11 +207,11 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
                     <div className="w-6"></div>
                 </header>
 
-                <main className="p-4 md:p-8 flex-grow">
+                <main className="p-4 md:px-5 md:py-8 flex-grow">
                     {renderPanel()}
+                </main>
             </div>
-        </main>
-        </div >
+        </div>
     );
 };
 
@@ -219,112 +219,115 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
 
 // --- Shared Dashboard Components ---
 
-const GradientStatCard = ({ label, value, color, icon: Icon, onClick }: { label: string, value: string | number, color: 'green' | 'blue' | 'purple' | 'orange', icon: any, onClick?: () => void }) => {
-    const gradients: Record<string, string> = {
-        green: 'bg-gradient-to-br from-[#059669] via-[#10B981] to-[#34D399]',
-        blue: 'bg-gradient-to-br from-[#2563EB] via-[#3B82F6] to-[#60A5FA]',
-        purple: 'bg-gradient-to-br from-[#7C3AED] via-[#8B5CF6] to-[#A78BFA]',
-        orange: 'bg-gradient-to-br from-[#EA580C] via-[#F97316] to-[#FB923C]'
-    };
+const DashboardHomePanel: React.FC<{
+    user: AdminUser;
+    setActivePanel: (panel: AdminPanel) => void;
+    transactions: Transaction[];
+    bikes: Bike[];
+    bikeUnits: BikeUnit[];
+    enquiries: Enquiry[];
+    reviews: Review[];
+    applications: Application[];
+}> = ({ user, setActivePanel, transactions, bikes, bikeUnits, enquiries, reviews, applications }) => {
 
-    const shadows: Record<string, string> = {
-        green: 'shadow-emerald-500/20',
-        blue: 'shadow-blue-500/20',
-        purple: 'shadow-purple-500/20',
-        orange: 'shadow-orange-500/20'
+    // Calculate stats
+    const stats = {
+        totalRevenue: transactions
+            .filter(t => t.status === 'Paid')
+            .reduce((sum, t) => sum + t.amount, 0),
+        totalBookings: transactions.length,
+        bikeCount: bikes.length,
+        fleetUtilization: bikeUnits.length > 0
+            ? Math.round((bikeUnits.filter(u => u.status === 'Rented').length / bikeUnits.length) * 100)
+            : 0,
+        pendingEnquiries: enquiries.filter(e => e.status === 'New').length,
+        pendingReviews: reviews.filter(r => r.status === 'Pending').length,
+        newPartners: applications.filter(a => a.status === 'New').length
     };
 
     return (
-        <div className="animate-fade-in">
-            <h1 className="text-3xl font-bold text-text-body">Welcome back, {user.name}!</h1>
-            <p className="text-gray-600 mt-1">Here's a quick overview of your business.</p>
+        <div className="animate-fade-in space-y-8">
+            <div>
+                <h1 className="text-3xl font-bold text-text-body italic tracking-tight">Welcome back, {user.name}!</h1>
+                <p className="text-gray-500 font-medium mt-1">Here's a quick overview of your business.</p>
+            </div>
 
             {/* Main Stats Row */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-6 mt-8">
-                <Card className="p-6 text-center bg-green-600 text-white">
-                    <div>
-                        <div className="inline-block p-3 bg-white/20 rounded-full mb-2">
-                            <CreditCardIcon className="w-6 h-6" />
-                        </div>
-                        <h3 className="text-3xl font-bold mb-1">₹{(stats.totalRevenue || 0).toLocaleString()}</h3>
-                        <p className="text-sm">Total Revenue</p>
-                    </div>
-                </Card>
-                <Card className="p-6 text-center bg-blue-600 text-white">
-                    <div>
-                        <div className="inline-block p-3 bg-white/20 rounded-full mb-2">
-                            <ClipboardListIcon className="w-6 h-6" />
-                        </div>
-                        <h3 className="text-3xl font-bold mb-1">{stats.totalBookings}</h3>
-                        <p className="text-sm">Total Bookings</p>
-                    </div>
-                </Card>
-                <Card className="p-6 text-center bg-purple-600 text-white">
-                    <div>
-                        <div className="inline-block p-3 bg-white/20 rounded-full mb-2">
-                            <ViewGridIcon className="w-6 h-6" />
-                        </div>
-                        <h3 className="text-3xl font-bold mb-1">{stats.bikeCount}</h3>
-                        <p className="text-sm">Bikes in Fleet</p>
-                    </div>
-                </Card>
-                <Card className="p-6 text-center bg-orange-600 text-white">
-                    <div>
-                        <div className="inline-block p-3 bg-white/20 rounded-full mb-2">
-                            <ChartBarIcon className="w-6 h-6" />
-                        </div>
-                        <h3 className="text-3xl font-bold mb-1">{stats.fleetUtilization}%</h3>
-                        <p className="text-sm">Fleet Utilization</p>
-                    </div>
-                </Card>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                <GradientStatCard
+                    label="Total Revenue"
+                    value={`₹${stats.totalRevenue.toLocaleString()}`}
+                    color="green"
+                    icon={CreditCardIcon}
+                />
+                <GradientStatCard
+                    label="Total Bookings"
+                    value={stats.totalBookings}
+                    color="blue"
+                    icon={ClipboardListIcon}
+                />
+                <GradientStatCard
+                    label="Bikes in Fleet"
+                    value={stats.bikeCount}
+                    color="purple"
+                    icon={ViewGridIcon}
+                />
+                <GradientStatCard
+                    label="Fleet Utilization"
+                    value={`${stats.fleetUtilization}%`}
+                    color="orange"
+                    icon={ChartBarIcon}
+                />
             </div>
 
             {/* Pending Items Row */}
-            {/* Pending Items Row */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6 mt-6">
-                <Card className="p-5 flex items-center justify-between border-l-4 border-yellow-500">
-                    <div>
-                        <p className="text-gray-600 text-sm font-medium">Pending Enquiries</p>
-                        <h3 className="text-3xl font-bold text-yellow-600 mt-1">{stats.pendingEnquiries}</h3>
-                    </div>
-                    <div className="bg-yellow-100 p-4 rounded-full">
-                        <MailIcon className="w-7 h-7 text-yellow-600" />
-                    </div>
-                </Card>
-                <Card className="p-5 flex items-center justify-between border-l-4 border-blue-500">
-                    <div>
-                        <p className="text-gray-600 text-sm font-medium">Pending Reviews</p>
-                        <h3 className="text-3xl font-bold text-blue-600 mt-1">{stats.pendingReviews}</h3>
-                    </div>
-                    <div className="bg-blue-100 p-4 rounded-full">
-                        <StarIcon className="w-7 h-7 text-blue-600" />
-                    </div>
-                </Card>
-                <Card className="p-5 flex items-center justify-between border-l-4 border-green-500">
-                    <div>
-                        <p className="text-gray-600 text-sm font-medium">New Applications</p>
-                        <h3 className="text-3xl font-bold text-green-600 mt-1">{stats.newPartners}</h3>
-                    </div>
-                    <div className="bg-green-100 p-4 rounded-full">
-                        <UsersIcon className="w-7 h-7 text-green-600" />
-                    </div>
-                </Card>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <OutlinedStatCard
+                    label="Pending Enquiries"
+                    value={stats.pendingEnquiries}
+                    color="yellow"
+                    icon={MailIcon}
+                    onClick={() => setActivePanel('enquiries')}
+                />
+                <OutlinedStatCard
+                    label="Pending Reviews"
+                    value={stats.pendingReviews}
+                    color="blue"
+                    icon={StarIcon}
+                    onClick={() => setActivePanel('reviews')}
+                />
+                <OutlinedStatCard
+                    label="New Applications"
+                    value={stats.newPartners}
+                    color="green"
+                    icon={UsersIcon}
+                    onClick={() => setActivePanel('applications')}
+                />
             </div>
 
             {/* Quick Actions */}
-            <div className="mt-8">
-                <Card className="p-6">
-                    <h2 className="text-xl font-bold mb-4 text-text-body">Quick Actions</h2>
+            <Card className="p-8 border-none shadow-xl rounded-[32px] bg-white relative overflow-hidden group">
+                <div className="absolute top-0 right-0 p-8 opacity-5 group-hover:scale-110 transition-transform duration-700">
+                    <CogIcon className="w-32 h-32" />
+                </div>
+                <div className="relative z-10">
+                    <h2 className="text-2xl font-black text-text-body tracking-tight uppercase italic mb-6">Quick Actions</h2>
                     <div className="flex flex-wrap gap-4">
                         <button
                             onClick={() => setActivePanel('reports')}
-                            className="bg-primary text-white font-semibold py-3 px-6 rounded-lg hover:bg-primary-light transition flex items-center gap-2"
+                            className="bg-primary text-white font-black py-4 px-8 rounded-2xl hover:bg-black transition-all flex items-center gap-3 shadow-lg shadow-primary/20 active:scale-95 text-xs uppercase tracking-widest"
                         >
-                            <ChartBarIcon className="w-5 h-5" /> View Reports
+                            <ChartBarIcon className="w-5 h-5" /> View Intel Reports
+                        </button>
+                        <button
+                            onClick={() => setActivePanel('fleet')}
+                            className="bg-secondary text-white font-black py-4 px-8 rounded-2xl hover:bg-secondary-light transition-all flex items-center gap-3 shadow-lg shadow-secondary/20 active:scale-95 text-xs uppercase tracking-widest"
+                        >
+                            <PlusIcon className="w-5 h-5" /> Expand Catalog
                         </button>
                     </div>
-                </Card>
-            </div>
+                </div>
+            </Card>
         </div>
     );
 };
@@ -566,56 +569,70 @@ const BikeManagementPanel: React.FC<{ fleet: Bike[]; setFleet: React.Dispatch<Re
                         <table className="min-w-full text-sm divide-y divide-card">
                             <thead className="bg-gray-50/50">
                                 <tr>
-                                    <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Bike</th>
-                                    <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Type</th>
-                                    <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Rates</th>
-                                    <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Deposit</th>
-                                    <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Fleet (T/B/A)</th>
-                                    <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Status</th>
-                                    <th scope="col" className="px-6 py-3 text-right text-xs font-semibold text-text-muted uppercase tracking-wider">Actions</th>
+                                    <th scope="col" className="px-3 py-3 text-left text-[11px] font-black text-text-muted uppercase tracking-widest">Model</th>
+                                    <th scope="col" className="px-2 py-3 text-center text-[11px] font-black text-text-muted uppercase tracking-widest whitespace-nowrap">Type</th>
+                                    <th scope="col" className="px-2 py-3 text-center text-[11px] font-black text-text-muted uppercase tracking-widest whitespace-nowrap">Rental Rate</th>
+                                    <th scope="col" className="px-2 py-3 text-center text-[11px] font-black text-text-muted uppercase tracking-widest whitespace-nowrap">Deposit</th>
+                                    <th scope="col" className="px-2 py-3 text-center text-[11px] font-black text-text-muted uppercase tracking-widest whitespace-nowrap">Inventory</th>
+                                    <th scope="col" className="px-2 py-3 text-center text-[11px] font-black text-text-muted uppercase tracking-widest whitespace-nowrap">Status</th>
+                                    <th scope="col" className="px-3 py-3 text-right text-[11px] font-black text-text-muted uppercase tracking-widest"></th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-50">
                                 {fleet.map(bike => (
                                     <tr key={bike.id}>
-                                        <td className="px-6 py-4 whitespace-nowrap">
+                                        <td className="px-3 py-3 whitespace-nowrap">
                                             <div className="flex items-center">
-                                                <div className="flex-shrink-0 h-12 w-16">
-                                                    <img className="h-12 w-16 object-cover rounded-md bg-gray-100" src={bike.images[0]} alt={bike.name} />
+                                                <div className="flex-shrink-0 h-9 w-12">
+                                                    <img className="h-9 w-12 object-cover rounded shadow-sm bg-gray-100" src={bike.images[0]} alt={bike.name} />
                                                 </div>
-                                                <div>
-                                                    <div className="text-lg font-black text-text-body italic tracking-tighter leading-none mb-1">{bike.name}</div>
-                                                    <div className="flex items-center gap-2">
+                                                <div className="ml-2.5">
+                                                    <div className="text-sm font-black text-text-body italic tracking-tighter leading-none mb-0.5">{bike.name}</div>
+                                                    <div className="flex items-center gap-1.5 leading-none">
                                                         <div className="flex -space-x-1">
-                                                            {(bike.colorVariants || []).map((cv, i) => (
-                                                                <div key={i} className="w-2.5 h-2.5 rounded-full border border-white" style={{ backgroundColor: cv.colorName.toLowerCase() || '#eee' }} />
+                                                            {(bike.colorVariants || []).slice(0, 3).map((cv, i) => (
+                                                                <div key={i} className="w-2 h-2 rounded-full border border-white shadow-sm" style={{ backgroundColor: cv.colorName.toLowerCase() || '#eee' }} />
                                                             ))}
                                                         </div>
-                                                        <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">{bike.specs.cc}</span>
+                                                        <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">{bike.specs.cc}</span>
                                                     </div>
                                                 </div>
                                             </div>
                                         </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-text-muted">{bike.type}</td>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <div className="text-text-body font-medium">₹{bike.price.day} / day</div>
-                                            <div className="text-text-muted text-xs">₹{bike.price.hour} / hr</div>
+                                        <td className="px-2 py-3 whitespace-nowrap text-center text-text-muted font-bold text-xs">{bike.type}</td>
+                                        <td className="px-2 py-3 whitespace-nowrap text-center">
+                                            <div className="text-text-body font-black italic tracking-tighter leading-none text-sm">₹{bike.price.day}</div>
+                                            <div className="text-[9px] text-gray-400 font-bold mt-0.5 tracking-tighter">₹{bike.price.hour}/HR</div>
                                         </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-text-muted">₹{bike.deposit}</td>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <div className="flex flex-col">
-                                                <span className="text-sm font-black text-text-body italic tracking-tighter">₹{bike.price.day} / DAY</span>
-                                                <span className="text-[10px] font-bold text-gray-400">₹{bike.deposit} Security</span>
+                                        <td className="px-2 py-3 whitespace-nowrap text-center text-text-muted font-bold text-xs">₹{bike.deposit}</td>
+                                        <td className="px-2 py-3 whitespace-nowrap text-center">
+                                            <div className="flex items-center justify-center gap-1.5">
+                                                <div className="flex flex-col items-center">
+                                                    <span className="text-[9px] font-black text-primary leading-none">{bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id)).length}</span>
+                                                    <span className="text-[7px] font-black text-gray-400 uppercase tracking-tighter">TTL</span>
+                                                </div>
+                                                <div className="w-[1px] h-3 bg-gray-100" />
+                                                <div className="flex flex-col items-center">
+                                                    <span className="text-[9px] font-black text-emerald-600 leading-none">{bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id) && u.status === 'Ready').length}</span>
+                                                    <span className="text-[7px] font-black text-gray-400 uppercase tracking-tighter">RDY</span>
+                                                </div>
+                                                <div className="w-[1px] h-3 bg-gray-100" />
+                                                <div className="flex flex-col items-center">
+                                                    <span className="text-[9px] font-black text-error leading-none">{bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id) && u.status === 'Rented').length}</span>
+                                                    <span className="text-[7px] font-black text-gray-400 uppercase tracking-tighter">ACT</span>
+                                                </div>
                                             </div>
                                         </td>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${bike.availability === 'Available' ? 'bg-green-100 text-green-800' :
-                                                bike.availability === 'Limited' ? 'bg-yellow-100 text-yellow-800' : 'bg-blue-100 text-blue-800'
+                                        <td className="px-2 py-3 whitespace-nowrap text-center">
+                                            <span className={`px-2 inline-flex text-[8px] font-black leading-4 rounded-md border-2 uppercase tracking-widest ${bike.availability === 'Available' ? 'bg-emerald-50 text-emerald-600 border-emerald-100/50' :
+                                                bike.availability === 'Limited' ? 'bg-amber-50 text-amber-600 border-amber-100/50' : 'bg-blue-50 text-blue-600 border-blue-100/50'
                                                 }`}>{bike.availability}</span>
                                         </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-right font-medium space-x-4">
-                                            <button onClick={() => handleEdit(bike)} className="text-primary hover:underline">Edit</button>
-                                            <button onClick={() => handleDelete(bike.id)} className="text-error hover:underline">Delete</button>
+                                        <td className="px-3 py-3 whitespace-nowrap text-right">
+                                            <div className="flex justify-end gap-0.5">
+                                                <button onClick={() => handleEdit(bike)} className="p-1.5 text-primary hover:bg-primary/5 rounded-lg transition-all" title="Edit Model"><PencilAltIcon className="w-4 h-4" /></button>
+                                                <button onClick={() => handleDelete(bike.id)} className="p-1.5 text-error hover:bg-red-50 rounded-lg transition-all" title="Delete Model"><TrashIcon className="w-4 h-4" /></button>
+                                            </div>
                                         </td>
                                     </tr>
                                 ))}
@@ -670,71 +687,94 @@ const LocationFormModal: React.FC<{ location: PickupLocation | null, onSave: (lo
     );
 };
 
-const LocationManagementPanel: React.FC<{ locations: PickupLocation[]; setLocations: React.Dispatch<React.SetStateAction<PickupLocation[]>> }> = ({ locations, setLocations }) => {
+const LocationManagementPanel: React.FC<{ locations: PickupLocation[]; setLocations: React.Dispatch<React.SetStateAction<PickupLocation[]>>, bikeUnits: BikeUnit[] }> = ({ locations, setLocations, bikeUnits }) => {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingLocation, setEditingLocation] = useState<PickupLocation | null>(null);
 
     const handleAdd = () => { setEditingLocation(null); setIsModalOpen(true); };
     const handleEdit = (loc: PickupLocation) => { setEditingLocation(loc); setIsModalOpen(true); };
     const handleDelete = async (locName: string) => {
-        if (window.confirm('Are you sure you want to delete this location?')) {
+        if (window.confirm('Are you sure you want to retire this location node?')) {
             await api.admin.deleteLocation(locName);
             setLocations(currentLocations => currentLocations.filter(l => l.name !== locName));
         }
     };
     const handleSave = async (location: PickupLocation, originalName?: string) => {
-        if (originalName) {
-            await api.admin.updateLocation(originalName, location.name);
-            setLocations(prev => prev.map(l => l.name === originalName ? location : l));
-        } else {
-            await api.admin.createLocation(location.name);
-            setLocations(prev => [...prev, location]);
+        try {
+            if (originalName) {
+                await api.admin.updateLocation(originalName, location.name);
+                setLocations(prev => prev.map(l => l.name === originalName ? location : l));
+            } else {
+                await api.admin.createLocation(location.name);
+                setLocations(prev => [...prev, location]);
+            }
+            setIsModalOpen(false);
+        } catch (error) {
+            console.error('Failed to save location', error);
+            alert('Failed to save location');
         }
-        setIsModalOpen(false);
     };
 
     return (
-        <div>
-            <div className="flex justify-between items-center mb-6">
+        <div className="animate-fade-in">
+            <div className="flex justify-between items-end mb-8">
                 <div>
-                    <h1 className="text-3xl font-bold">Pickup Locations</h1>
-                    <p className="text-gray-600 mt-1">Manage pickup and drop-off points.</p>
+                    <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Network Hubs</h1>
+                    <p className="text-gray-500 mt-2 text-sm font-medium">Coordinate logistics nodes and fleet distribution.</p>
                 </div>
                 <button
                     onClick={handleAdd}
-                    className="bg-secondary text-white font-bold py-3.5 px-8 rounded-xl flex items-center gap-2 shadow-lg shadow-secondary/20 hover:bg-secondary-light transition-all active:scale-95 text-[10px] uppercase tracking-[0.2em]"
+                    className="bg-secondary text-white font-black py-3 px-6 rounded-xl flex items-center gap-2 shadow-lg shadow-secondary/20 hover:bg-secondary-light transition-all active:scale-95 text-[10px] uppercase tracking-[0.2em]"
                 >
-                    <PlusIcon className="w-5 h-5" /> Add Node
+                    <PlusIcon className="w-4 h-4" /> Initialize Node
                 </button>
             </div>
 
-            <Card className="rounded-[32px] overflow-hidden border-none shadow-xl bg-white p-2">
-                <div className="divide-y divide-gray-50">
-                    {locations.map(location => (
-                        <div key={location.name} className="flex justify-between items-center p-6 hover:bg-gray-50/50 transition-colors group">
-                            <div className="flex items-center gap-6">
-                                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border-2 transition-transform duration-500 group-hover:scale-110 ${location.status === 'active' ? 'border-emerald-100 bg-emerald-50 text-emerald-600' :
-                                    location.status === 'busy' ? 'border-orange-100 bg-orange-50 text-orange-600' :
-                                        'border-gray-100 bg-gray-50 text-gray-400'
-                                    }`}>
-                                    <LocationMarkerIcon className="w-6 h-6" />
-                                </div>
-                                <div>
-                                    <span className="text-lg font-black text-text-body italic tracking-tighter leading-none block mb-1">{location.name}</span>
-                                    <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full ${location.status === 'active' ? 'bg-emerald-50 text-emerald-600' :
-                                        location.status === 'busy' ? 'bg-orange-50 text-orange-600' :
-                                            'bg-gray-50 text-gray-400'
-                                        }`}>
-                                        {location.status === 'active' ? 'Full Service' : location.status === 'busy' ? 'Busy' : 'Closed'}
-                                    </span>
-                                </div>
-                            </div>
-                            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                <button onClick={() => handleEdit(location)} className="p-3 text-primary hover:bg-primary/5 rounded-xl transition-all" title="Edit Hub"><PencilAltIcon className="w-5 h-5" /></button>
-                                <button onClick={() => handleDelete(location.name)} className="p-3 text-error hover:bg-red-50 rounded-xl transition-all" title="Retire Node"><TrashIcon className="w-5 h-5" /></button>
-                            </div>
-                        </div>
-                    ))}
+            <Card className="overflow-hidden border border-gray-100 shadow-premium">
+                <div className="overflow-x-auto">
+                    <table className="min-w-full text-sm divide-y divide-gray-100">
+                        <thead className="bg-gray-50/50">
+                            <tr>
+                                <th className="px-5 py-4 text-left text-[11px] font-black text-text-muted uppercase tracking-[0.15em]">Hub Node</th>
+                                <th className="px-4 py-4 text-center text-[11px] font-black text-text-muted uppercase tracking-[0.15em]">Status</th>
+                                <th className="px-5 py-4 text-right text-[11px] font-black text-text-muted uppercase tracking-[0.15em]">Ops</th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-50 bg-white">
+                            {locations.map((location, idx) => {
+                                return (
+                                    <tr key={location.name} className="hover:bg-gray-50/30 transition-colors group">
+                                        <td className="px-5 py-4 whitespace-nowrap">
+                                            <div className="flex items-center gap-4">
+                                                <div className={`w-10 h-10 rounded-xl flex items-center justify-center border shadow-sm transition-all group-hover:rotate-12 ${location.status === 'active' ? 'bg-emerald-50 border-emerald-100 text-emerald-600' :
+                                                    location.status === 'busy' ? 'bg-orange-50 border-orange-100 text-orange-600' :
+                                                        'bg-gray-50 border-gray-100 text-gray-400'
+                                                    }`}>
+                                                    <LocationMarkerIcon className="w-5 h-5" />
+                                                </div>
+                                                <div>
+                                                    <div className="text-base font-black text-text-body italic tracking-tighter leading-none uppercase">{location.name}</div>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td className="px-4 py-4 whitespace-nowrap text-center">
+                                            <span className={`px-2.5 py-1 inline-flex text-[9px] font-black leading-none rounded border-2 uppercase tracking-[0.1em] ${location.status === 'active' ? 'bg-emerald-50 text-emerald-600 border-emerald-100/50' :
+                                                location.status === 'busy' ? 'bg-orange-50 text-orange-600 border-orange-100/50' : 'bg-gray-50 text-gray-400 border-gray-100/50'
+                                                }`}>
+                                                {location.status === 'active' ? 'Operational' : location.status === 'busy' ? 'At Capacity' : 'Offline'}
+                                            </span>
+                                        </td>
+                                        <td className="px-5 py-4 whitespace-nowrap text-right">
+                                            <div className="flex justify-end gap-1">
+                                                <button onClick={() => handleEdit(location)} className="p-2 text-primary hover:bg-primary/5 rounded-lg transition-all" title="Edit Hub Configuration"><PencilAltIcon className="w-5 h-5" /></button>
+                                                <button onClick={() => handleDelete(location.name)} className="p-2 text-error hover:bg-red-50 rounded-lg transition-all" title="Retire Node"><TrashIcon className="w-5 h-5" /></button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
                 </div>
             </Card>
             {isModalOpen && <LocationFormModal location={editingLocation} onSave={handleSave} onClose={() => setIsModalOpen(false)} />}
@@ -888,13 +928,9 @@ const OfferManagementPanel: React.FC<{ offers: Offer[]; setOffers: React.Dispatc
                                         </td>
                                         <td className="px-6 py-4 whitespace-nowrap text-text-muted">{offer.totalUses}</td>
                                         <td className="px-6 py-4 whitespace-nowrap text-center font-medium">
-                                            <div className="flex justify-center items-center gap-3">
-                                                <button onClick={() => handleEdit(offer)} className="text-primary hover:text-primary-dark transition-colors font-semibold flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-primary/5">
-                                                    Edit
-                                                </button>
-                                                <button onClick={() => handleDelete(offer.id)} className="text-error hover:text-error-dark transition-colors font-semibold flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-error/5">
-                                                    Delete
-                                                </button>
+                                            <div className="flex justify-center items-center gap-2">
+                                                <button onClick={() => handleEdit(offer)} className="p-2 text-primary hover:bg-primary/5 rounded-lg transition-all" title="Edit Offer"><PencilAltIcon className="w-5 h-5" /></button>
+                                                <button onClick={() => handleDelete(offer.id)} className="p-2 text-error hover:bg-red-50 rounded-lg transition-all" title="Delete Offer"><TrashIcon className="w-5 h-5" /></button>
                                             </div>
                                         </td>
                                     </tr>
@@ -964,9 +1000,11 @@ const EnquiryManagementPanel: React.FC<{ enquiries: Enquiry[]; setEnquiries: Rea
                                                 enquiry.status === 'Read' ? 'border-gray-100 bg-gray-50 text-gray-400' : 'border-emerald-100 bg-emerald-50 text-emerald-600'
                                                 }`}>{enquiry.status}</span>
                                         </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-right font-medium space-x-4">
-                                            <button onClick={() => setViewingEnquiry(enquiry)} className="text-primary hover:underline">View</button>
-                                            <button onClick={() => handleDelete(enquiry.id)} className="text-error hover:underline">Delete</button>
+                                        <td className="px-6 py-4 whitespace-nowrap text-right font-medium">
+                                            <div className="flex justify-end gap-1">
+                                                <button onClick={() => setViewingEnquiry(enquiry)} className="p-2 text-primary hover:bg-primary/5 rounded-lg transition-all" title="View Payload"><EyeIcon className="w-5 h-5" /></button>
+                                                <button onClick={() => handleDelete(enquiry.id)} className="p-2 text-error hover:bg-red-50 rounded-lg transition-all" title="Delete Message"><TrashIcon className="w-5 h-5" /></button>
+                                            </div>
                                         </td>
                                     </tr>
                                 ))}
@@ -1140,23 +1178,15 @@ const ReviewManagementPanel: React.FC<{ reviews: Review[]; setReviews: React.Dis
                                             </span>
                                         </td>
                                         <td className="px-6 py-4 whitespace-nowrap text-center font-medium">
-                                            <div className="flex justify-center items-center gap-2">
+                                            <div className="flex justify-center items-center gap-1">
                                                 {review.status !== 'Approved' && (
-                                                    <button onClick={() => handleStatusChange(review.id, 'Approved')} className="text-green-600 hover:text-green-700 transition-colors font-semibold px-2 py-1 rounded hover:bg-green-50">
-                                                        Approve
-                                                    </button>
+                                                    <button onClick={() => handleStatusChange(review.id, 'Approved')} className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg transition-all" title="Approve Review"><CheckCircleIcon className="w-5 h-5" /></button>
                                                 )}
                                                 {review.status !== 'Rejected' && (
-                                                    <button onClick={() => handleStatusChange(review.id, 'Rejected')} className="text-yellow-600 hover:text-yellow-700 transition-colors font-semibold px-2 py-1 rounded hover:bg-yellow-50">
-                                                        Reject
-                                                    </button>
+                                                    <button onClick={() => handleStatusChange(review.id, 'Rejected')} className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg transition-all" title="Reject Review"><BanIcon className="w-5 h-5" /></button>
                                                 )}
-                                                <button onClick={() => handleDelete(review.id)} className="text-error hover:text-error-dark transition-colors font-semibold px-2 py-1 rounded hover:bg-error/5">
-                                                    Delete
-                                                </button>
-                                                <button onClick={() => handleBlockUser(review.userId)} className="text-error border border-error/20 hover:bg-error/5 transition-colors font-semibold px-2 py-1 rounded text-xs">
-                                                    Block
-                                                </button>
+                                                <button onClick={() => handleDelete(review.id)} className="p-1.5 text-error hover:bg-red-50 rounded-lg transition-all" title="Delete Review"><TrashIcon className="w-5 h-5" /></button>
+                                                <button onClick={() => handleBlockUser(review.userId)} className="p-1.5 text-red-800 hover:bg-red-100 rounded-lg transition-all" title="Block User"><XIcon className="w-5 h-5" /></button>
                                             </div>
                                         </td>
                                     </tr>
@@ -1447,13 +1477,9 @@ const UserManagementPanel: React.FC<{ adminUsers: AdminUser[]; setAdminUsers: Re
                                             <span className="bg-primary/10 text-primary px-2 py-1 rounded-full text-xs font-medium">{u.role.name}</span>
                                         </td>
                                         <td className="px-6 py-4 whitespace-nowrap text-center font-medium">
-                                            <div className="flex justify-center items-center gap-3">
-                                                <button onClick={() => handleEdit(u)} className="text-primary hover:text-primary-dark transition-colors font-semibold px-3 py-1.5 rounded-lg hover:bg-primary/10">
-                                                    Edit
-                                                </button>
-                                                <button onClick={() => handleDelete(u.id)} className="text-error hover:text-error-dark transition-colors font-semibold px-3 py-1.5 rounded-lg hover:bg-error/10">
-                                                    Delete
-                                                </button>
+                                            <div className="flex justify-center items-center gap-2">
+                                                <button onClick={() => handleEdit(u)} className="p-2 text-primary hover:bg-primary/5 rounded-lg transition-all" title="Edit User"><PencilAltIcon className="w-5 h-5" /></button>
+                                                <button onClick={() => handleDelete(u.id)} className="p-2 text-error hover:bg-red-50 rounded-lg transition-all" title="Delete User"><TrashIcon className="w-5 h-5" /></button>
                                             </div>
                                         </td>
                                     </tr>
@@ -1639,13 +1665,9 @@ const EmployeesPanel: React.FC<{ employees: Employee[]; setEmployees: React.Disp
                                             </span>
                                         </td>
                                         <td className="px-6 py-4 whitespace-nowrap text-center font-medium">
-                                            <div className="flex justify-center items-center gap-3">
-                                                <button onClick={() => handleEdit(employee)} className="text-primary hover:text-primary-dark transition-colors font-semibold px-3 py-1.5 rounded-lg hover:bg-primary/10">
-                                                    Edit
-                                                </button>
-                                                <button onClick={() => handleDelete(employee.id)} className="text-error hover:text-error-dark transition-colors font-semibold px-3 py-1.5 rounded-lg hover:bg-error/10">
-                                                    Delete
-                                                </button>
+                                            <div className="flex justify-center items-center gap-2">
+                                                <button onClick={() => handleEdit(employee)} className="p-2 text-primary hover:bg-primary/5 rounded-lg transition-all" title="Edit Employee"><PencilAltIcon className="w-5 h-5" /></button>
+                                                <button onClick={() => handleDelete(employee.id)} className="p-2 text-error hover:bg-red-50 rounded-lg transition-all" title="Delete Employee"><TrashIcon className="w-5 h-5" /></button>
                                             </div>
                                         </td>
                                     </tr>
@@ -1740,13 +1762,9 @@ const ApplicationsPanel: React.FC<{ applications: Application[], setApplications
                                             </select>
                                         </td>
                                         <td className="px-6 py-4 whitespace-nowrap text-center font-medium">
-                                            <div className="flex justify-center items-center gap-3">
-                                                <button onClick={() => handleDownloadResume(app)} className="text-primary hover:text-primary-dark transition-colors font-semibold flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-primary/5">
-                                                    <DocumentDownloadIcon className="w-4 h-4" /> Resume
-                                                </button>
-                                                <button onClick={() => handleDelete(app.id)} className="text-error hover:text-error-dark transition-colors font-semibold flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-error/5">
-                                                    <TrashIcon className="w-4 h-4" /> Delete
-                                                </button>
+                                            <div className="flex justify-center items-center gap-2">
+                                                <button onClick={() => handleDownloadResume(app)} className="p-2 text-primary hover:bg-primary/5 rounded-lg transition-all" title="Download Resume"><DocumentDownloadIcon className="w-5 h-5" /></button>
+                                                <button onClick={() => handleDelete(app.id)} className="p-2 text-error hover:bg-red-50 rounded-lg transition-all" title="Delete Application"><TrashIcon className="w-5 h-5" /></button>
                                             </div>
                                         </td>
                                     </tr>

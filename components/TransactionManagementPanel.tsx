@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import Card from './Card';
 import { type Transaction } from '../types';
-import { ChevronDownIcon } from './icons/Icons';
+import { ChevronDownIcon, EyeIcon, TrashIcon } from './icons/Icons';
 
 interface TransactionPanelProps {
     transactions: Transaction[];
@@ -214,12 +214,12 @@ const TransactionManagementPanel: React.FC<TransactionPanelProps> = ({ transacti
                         <table className="w-full text-sm">
                             <thead className="bg-gray-50">
                                 <tr>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Transaction ID</th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Customer</th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Amount</th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Status</th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Date</th>
-                                    <th className="px-6 py-3 text-right text-xs font-semibold text-text-muted uppercase tracking-wider">Actions</th>
+                                    <th className="px-6 py-4 text-left text-[11px] font-black text-text-muted uppercase tracking-widest">Transaction ID</th>
+                                    <th className="px-6 py-4 text-left text-[11px] font-black text-text-muted uppercase tracking-widest">Customer</th>
+                                    <th className="px-6 py-4 text-left text-[11px] font-black text-text-muted uppercase tracking-widest">Amount</th>
+                                    <th className="px-6 py-4 text-left text-[11px] font-black text-text-muted uppercase tracking-widest">Status</th>
+                                    <th className="px-6 py-4 text-left text-[11px] font-black text-text-muted uppercase tracking-widest">Date</th>
+                                    <th className="px-6 py-4 text-right text-[11px] font-black text-text-muted uppercase tracking-widest"></th>
                                 </tr>
                             </thead>
                             <tbody className="bg-white divide-y divide-card">
@@ -241,9 +241,11 @@ const TransactionManagementPanel: React.FC<TransactionPanelProps> = ({ transacti
                                                 </span>
                                             </td>
                                             <td className="px-6 py-4 whitespace-nowrap text-text-muted">{new Date(t.date).toLocaleDateString()}</td>
-                                            <td className="px-6 py-4 whitespace-nowrap text-right font-medium space-x-4">
-                                                <button className="text-primary hover:underline">View</button>
-                                                <button onClick={() => handleDelete(t.id)} className="text-error hover:underline">Delete</button>
+                                            <td className="px-6 py-4 whitespace-nowrap text-right font-medium">
+                                                <div className="flex justify-end gap-2">
+                                                    <button className="p-2 text-primary hover:bg-primary/5 rounded-lg transition-all" title="View Transaction Detail"><EyeIcon className="w-5 h-5" /></button>
+                                                    <button onClick={() => handleDelete(t.id)} className="p-2 text-error hover:bg-red-50 rounded-lg transition-all" title="Delete Record"><TrashIcon className="w-5 h-5" /></button>
+                                                </div>
                                             </td>
                                         </tr>
                                     ))
