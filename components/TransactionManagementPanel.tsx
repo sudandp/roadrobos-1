@@ -81,7 +81,7 @@ const TransactionManagementPanel: React.FC<TransactionPanelProps> = ({ transacti
         <div className="animate-fade-in">
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
                 <div>
-                    <h1 className="text-3xl font-bold font-sans">Transactions</h1>
+                    <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Transactions</h1>
                     <p className="text-gray-600 mt-1">View all payment records. Showing: {filteredTransactions.length} of {transactions.length}</p>
                 </div>
                 <button onClick={handleExport} className="border border-primary text-primary font-semibold py-2 px-4 rounded-lg flex items-center gap-2 hover:bg-gray-50 transition">
@@ -190,7 +190,7 @@ const TransactionManagementPanel: React.FC<TransactionPanelProps> = ({ transacti
                                     <div className="font-medium text-text-body">{t.customerName}</div>
                                     <div className="font-mono text-xs text-text-muted">{t.id}</div>
                                 </div>
-                                <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${t.status === 'Paid' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}`}>
+                                <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${t.status === 'completed' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}`}>
                                     {t.status}
                                 </span>
                             </div>
@@ -236,7 +236,7 @@ const TransactionManagementPanel: React.FC<TransactionPanelProps> = ({ transacti
                                             <td className="px-6 py-4 whitespace-nowrap font-medium text-text-body">{t.customerName}</td>
                                             <td className="px-6 py-4 whitespace-nowrap text-text-body font-semibold">₹{t.amount.toFixed(2)}</td>
                                             <td className="px-6 py-4 whitespace-nowrap">
-                                                <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${t.status === 'Paid' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}`}>
+                                                <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${t.status === 'completed' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}`}>
                                                     {t.status}
                                                 </span>
                                             </td>

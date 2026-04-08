@@ -1,4 +1,8 @@
 import { supabase } from './supabaseClient';
+
+// Cache the isolated GoTrue client so it doesn't leak memory on repeated clicks
+let isolatedTempClient: any = null;
+
 import { signUp, signIn, signOut, resetPassword } from './auth';
 import { type Bike, type PickupLocation, type LocationStatus } from '../types';
 import { bikes as constantsBikes, pickupLocations as constantsLocations } from '../constants';
@@ -323,7 +327,7 @@ export const bookingAPI = {
         };
     },
 
-    updatePaymentStatus: async (id: string, status: 'Paid' | 'Pending' | 'Failed', mode?: string) => {
+    updatePaymentStatus: async (id: string, status: 'completed' | 'pending' | 'failed', mode?: string) => {
         const updateData: any = { payment_status: status };
         if (mode) updateData.payment_mode = mode;
 
@@ -337,8 +341,8 @@ export const bookingAPI = {
 
         if (error) throw new Error(error.message);
 
-        // 2. If Paid, Insert Transaction (to sync with Dashboard Revenue)
-        if (status === 'Paid') {
+        // 2. If completed, Insert Transaction (to sync with Dashboard Revenue)
+        if (status === 'completed') {
             try {
                 // Check if transaction already exists to avoid duplicates
                 const { data: existingTx } = await supabase
@@ -351,7 +355,7 @@ export const bookingAPI = {
                     await supabase.from('transactions').insert({
                         booking_id: id,
                         amount: booking.total_payable || booking.total_fare || 0, // Handle both field names
-                        status: 'paid',
+                        status: 'completed',
                         payment_mode: mode || 'CASH',
                         transaction_id: `MANUAL-${Date.now()}` // Generate a manual ID
                     });
@@ -426,56 +430,64 @@ export const utilityAPI = {
 
 export const adminAPI = {
     getDashboardStats: async () => {
-        // Get total bookings count
-        const { count: bookingCount } = await supabase.from('bookings').select('*', { count: 'exact', head: true });
+        try {
+            const [
+                { count: bookingCount },
+                { data: revenueData },
+                { count: bikeCount },
+                { count: activeBookings },
+                { count: newApplications },
+                { count: pendingEnquiries },
+                { count: pendingReviews }
+            ] = await Promise.all([
+                supabase.from('bookings').select('id', { count: 'exact', head: true }),
+                supabase.from('transactions').select('amount').eq('status', 'completed'),
+                supabase.from('bikes').select('id', { count: 'exact', head: true }),
+                supabase.from('bookings').select('id', { count: 'exact', head: true })
+                    .or('status.eq.accepted,status.eq.started'),
+                supabase.from('job_applications').select('id', { count: 'exact', head: true }).eq('status', 'Pending'),
+                supabase.from('enquiries').select('id', { count: 'exact', head: true }).eq('status', 'New'),
+                supabase.from('reviews').select('id', { count: 'exact', head: true }).eq('status', 'Pending')
+            ]);
 
-        // Get total revenue from paid transactions
-        const { data: revenueData } = await supabase
-            .from('transactions')
-            .select('amount')
-            .eq('status', 'paid');
-        const totalRevenue = revenueData?.reduce((sum: number, t: any) => sum + (t.amount || 0), 0) || 0;
+            const totalRevenue = revenueData?.reduce((sum: number, t: any) => sum + (Number(t.amount) || 0), 0) || 0;
+            const fleetUtilization = bikeCount ? Math.round((activeBookings || 0) / bikeCount * 100) : 0;
 
-        // Get bike count for fleet utilization
-        const { count: bikeCount } = await supabase.from('bikes').select('*', { count: 'exact', head: true });
-        const { count: activeBookings } = await supabase.from('bookings').select('*', { count: 'exact', head: true }).eq('status', 'Active');
-        const fleetUtilization = bikeCount ? Math.round((activeBookings || 0) / bikeCount * 100) : 0;
-
-        // Get new applications count
-        const { count: newApplications } = await supabase.from('job_applications').select('*', { count: 'exact', head: true }).eq('status', 'Pending');
-
-        // Get pending enquiries
-        const { count: pendingEnquiries } = await supabase.from('enquiries').select('*', { count: 'exact', head: true }).eq('status', 'New');
-
-        // Get pending reviews
-        const { count: pendingReviews } = await supabase.from('reviews').select('*', { count: 'exact', head: true }).eq('status', 'Pending');
-
-        return {
-            totalBookings: bookingCount || 0,
-            totalRevenue: totalRevenue,
-            fleetUtilization: fleetUtilization,
-            newPartners: newApplications || 0,
-            pendingEnquiries: pendingEnquiries || 0,
-            pendingReviews: pendingReviews || 0,
-            bikeCount: bikeCount || 0
-        };
+            return {
+                totalBookings: bookingCount || 0,
+                totalRevenue: totalRevenue,
+                fleetUtilization: fleetUtilization,
+                newPartners: newApplications || 0,
+                pendingEnquiries: pendingEnquiries || 0,
+                pendingReviews: pendingReviews || 0,
+                bikeCount: bikeCount || 0
+            };
+        } catch (error) {
+            console.error("Error fetching dashboard stats:", error);
+            // Return defaults on error to prevent UI crash
+            return {
+                totalBookings: 0,
+                totalRevenue: 0,
+                fleetUtilization: 0,
+                newPartners: 0,
+                pendingEnquiries: 0,
+                pendingReviews: 0,
+                bikeCount: 0
+            };
+        }
     },
 
     getTransactions: async () => {
         const { data, error } = await supabase
             .from('transactions')
-            .select(`
-                *,
-                bookings (booking_id),
-                users (name, email)
-            `)
+            .select('*')
             .order('created_at', { ascending: false });
 
         if (error) throw new Error(error.message);
 
         return data.map((t: any) => ({
             ...t,
-            customerName: t.customer_name || t.users?.name || 'Guest User',
+            customerName: t.customer_name || 'Guest User',
             bookingId: t.booking_id || t.bookings?.booking_id
         }));
     },
@@ -848,9 +860,11 @@ export const adminAPI = {
         // Service fields mapping (matches SQL addition)
         if (updates.service_status !== undefined) payload.service_status = updates.service_status;
         if (updates.checks !== undefined) payload.checks = updates.checks;
-        if (updates.assigned_tech !== undefined) payload.assigned_tech = updates.assigned_tech;
-        if (updates.spare_parts !== undefined) payload.spare_parts = updates.spare_parts;
-        if (updates.parts_report !== undefined) payload.parts_report = updates.parts_report;
+        if (updates.assignedTech !== undefined || updates.assigned_tech !== undefined) payload.assigned_tech = updates.assignedTech || updates.assigned_tech;
+        if (updates.spareParts !== undefined || updates.spare_parts !== undefined) payload.spare_parts = updates.spareParts || updates.spare_parts;
+        if (updates.partsReport !== undefined || updates.parts_report !== undefined) payload.parts_report = updates.partsReport || updates.parts_report;
+
+        console.log(">> SERVICE HUB DEBUG: updateBikeUnit | ID:", id, "| Payload:", payload);
 
         const { data, error, status } = await supabase
             .from('bike_units')
@@ -858,6 +872,10 @@ export const adminAPI = {
             .eq('id', id)
             .select()
             .single();
+
+        if (error) {
+            console.error(">> SERVICE HUB DEBUG: updateBikeUnit Error:", error);
+        }
 
         return handleResponse({ data, error, status });
     },
@@ -921,22 +939,71 @@ export const adminAPI = {
             .from('admin_users')
             .select(`
                 id, role,
-                users(id, name, email)
+                users(id, full_name, email)
             `);
         if (error) throw error;
         return data.map((au: any) => ({
             id: au.id,
             role: au.role,
             user_id: au.users?.id,
-            name: au.users?.name,
+            name: au.users?.full_name || au.users?.name || 'Unknown User',
             email: au.users?.email
         }));
     },
     createAdminUser: async (data: any) => {
-        // This is complex because it involves creating an Auth user + Admin entry
-        // Should ideally be an Edge Function 'create-admin-user'
-        console.warn('Creating admin user requires Edge Function or Service Role');
-        return { success: false, error: 'Not implemented client-side' };
+        try {
+            // 1. Singleton pattern for the temporary client to prevent the 
+            // "Multiple GoTrueClient instances detected" browser warning.
+            if (!isolatedTempClient) {
+                const { createClient } = await import('@supabase/supabase-js');
+                isolatedTempClient = createClient(
+                    import.meta.env.VITE_SUPABASE_URL,
+                    import.meta.env.VITE_SUPABASE_ANON_KEY,
+                    {
+                        auth: {
+                            persistSession: false,
+                            autoRefreshToken: false,
+                            storageKey: 'temp-admin-auth-token'
+                        }
+                    }
+                );
+            }
+
+            // 2. Sign up the new user in Supabase Auth
+            const { data: authData, error: authError } = await isolatedTempClient.auth.signUp({
+                email: data.email,
+                password: data.password,
+                options: { data: { name: data.name } }
+            });
+
+            if (authError) throw authError;
+            if (!authData.user) throw new Error('User creation failed to return a user object.');
+
+            // 3. SECURE RPC INSERT bypassing RLS front-door locks
+            const { error: adminError } = await supabase.rpc('assign_admin_role', {
+                target_user_id: authData.user.id,
+                target_role: data.role
+            });
+
+            if (adminError) throw adminError;
+
+            // Wait a moment for the database trigger to populate `public.users` just in case
+            await new Promise(resolve => setTimeout(resolve, 500));
+
+            return { success: true, user: authData.user };
+        } catch (err: any) {
+            console.error('Failed to create admin:', err);
+
+            // Handle Supabase Auth Rate Limiting Dynamic Timeframes
+            if (err.message && err.message.includes('seconds')) {
+                return {
+                    success: false,
+                    error: `Supabase security limits new Admin registrations. ${err.message}`
+                };
+            }
+
+            return { success: false, error: err.message || 'Unknown error occurred' };
+        }
     },
     resetUserPassword: async (id: string, password: string) => {
         // Also restricted
