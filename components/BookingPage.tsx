@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { type Bike, type SearchParams, type BookingDetails, type Offer, type RiderInformation, COMPANY_INFO } from '../types';
 import { bikes } from '../constants';
-import { ArrowRightIcon, CheckCircleIcon, CreditCardIcon, DocumentTextIcon, UserCircleIcon, XIcon, ShieldCheckIcon } from './icons/Icons';
+import { ArrowRightIcon, CheckCircleIcon, CreditCardIcon, DocumentTextIcon, UserCircleIcon, XIcon, ShieldCheckIcon, CameraIcon } from './icons/Icons';
 import { calculateFare } from '../src/utils/pricing';
 import { uploadBookingDocuments } from '../src/utils/fileUpload';
 import api, { paymentAPI } from '../src/api';
 import { supabase } from '../src/supabaseClient'; // Import supabase directly
 import { RAZORPAY_KEY_ID } from '../constants';
+import DocumentScanner from './DocumentScanner';
+import { type ParsedDocumentData } from '../src/utils/ocrEngine';
 
 interface BookingPageProps {
   bookingDetails: Omit<BookingDetails, 'user' | 'bookingId' | 'transactionId'>;
@@ -108,6 +110,7 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [isTermsModalOpen, setIsTermsModalOpen] = useState(false);
+  const [isScannerOpen, setIsScannerOpen] = useState(false);
 
   // Coupon state
   const [couponCode, setCouponCode] = useState('');
@@ -210,6 +213,22 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
       }
     }
     setRiderInfo(prev => ({ ...prev, [field]: value }));
+  };
+
+  const handleScannerData = (data: Partial<ParsedDocumentData>, file?: File) => {
+    setRiderInfo(prev => ({
+      ...prev,
+      userName: data.userName || prev.userName,
+      aadhaarNumber: data.documentType === 'Aadhaar' ? (data.idNumber || prev.aadhaarNumber) : prev.aadhaarNumber,
+      panNumber: data.documentType === 'PAN' ? (data.idNumber || prev.panNumber) : prev.panNumber,
+      localAddress: data.address || prev.localAddress,
+      permanentAddress: data.address || prev.permanentAddress,
+    }));
+
+    if (file) {
+      if (data.documentType === 'Aadhaar') setAadhaarFile(file);
+      else if (data.documentType === 'PAN') setPanCardFile(file);
+    }
   };
 
   const handleApplyCoupon = () => {
@@ -600,7 +619,17 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
 
           {step === 1 && (
             <div className="bg-white p-8 rounded-xl shadow-md">
-              <h2 className="text-xl font-heading font-extrabold uppercase tracking-widest mb-6">Step 2: Rider Information</h2>
+              <div className="flex justify-between items-center mb-6">
+                <h2 className="text-xl font-heading font-extrabold uppercase tracking-widest">Step 2: Rider Information</h2>
+                <button
+                  type="button"
+                  onClick={() => setIsScannerOpen(true)}
+                  className="flex items-center gap-2 bg-primary text-white px-5 py-2.5 rounded-xl font-bold hover:bg-opacity-90 hover:shadow-md transition-all duration-300"
+                >
+                  <DocumentTextIcon className="w-5 h-5" />
+                  Auto-fill with Scan
+                </button>
+              </div>
 
               {/* Company Information Banner */}
               <div className="mb-8 bg-gradient-to-r from-primary to-secondary p-6 rounded-xl shadow-lg text-white">
@@ -1326,6 +1355,12 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
           </div>
         )
       }
+      {isScannerOpen && (
+        <DocumentScanner
+          onDataExtracted={handleScannerData}
+          onClose={() => setIsScannerOpen(false)}
+        />
+      )}
     </>
   );
 };

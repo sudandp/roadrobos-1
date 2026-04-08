@@ -436,7 +436,7 @@ const PartDetailModal: React.FC<{ part: EevaEcoPart; onClose: () => void; onUpda
                     </button>
                 </div>
 
-                <div className="flex-1 overflow-y-auto custom-scrollbar p-8 pt-2 space-y-9 relative">
+                <div className="flex-1 overflow-y-auto overflow-x-hidden custom-scrollbar p-6 sm:p-8 pt-2 space-y-9 relative">
                     <div className="absolute top-0 left-0 right-0 h-px bg-gray-100 mx-6" />
 
                     <div>

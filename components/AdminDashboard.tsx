@@ -134,7 +134,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
             case 'reports': return <ReportsPanel transactions={transactions} />;
             case 'dashboard':
             default:
-                return <DashboardHomePanel user={user} setActivePanel={setActivePanel} />;
+                return <DashboardHomePanel user={user} setActivePanel={setActivePanel} transactions={transactions} bikes={bikes} bikeUnits={bikeUnits} enquiries={enquiries} reviews={reviews} applications={applications} />;
         }
     };
 
@@ -175,26 +175,24 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
     );
 
     return (
-        <div className="flex min-h-screen bg-accent">
+        <div className="flex min-h-screen bg-accent font-sans selection:bg-primary/20 overflow-x-hidden">
             {/* Sidebar (Desktop) */}
-            <aside className="hidden lg:flex w-64 bg-primary text-white flex-col shadow-xl">
+            <aside className="hidden lg:flex w-64 bg-primary text-white flex-col h-screen fixed shadow-2xl z-50">
                 <SidebarContent />
             </aside>
+
+            {/* Content Spacer for fixed sidebar */}
+            <div className="hidden lg:block w-64 flex-shrink-0" />
 
             {/* Mobile Sidebar */}
-            <div className={`
-                fixed inset-0 bg-black/50 z-40 transition-opacity lg:hidden
-                ${isSidebarOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}
-            `} onClick={() => setIsSidebarOpen(false)}></div>
+            <div className={`fixed inset-0 z-[100] lg:hidden ${isSidebarOpen ? 'block' : 'hidden'}`}>
+                <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setIsSidebarOpen(false)}></div>
+                <aside className={`fixed top-0 left-0 h-full w-64 bg-primary text-white flex flex-col transition-transform duration-500 ease-out shadow-2xl ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+                    <SidebarContent />
+                </aside>
+            </div>
 
-            <aside className={`
-                fixed inset-y-0 left-0 w-64 bg-primary text-white flex flex-col z-50 transform transition-transform lg:hidden
-                ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}
-            `}>
-                <SidebarContent />
-            </aside>
-
-            <div className="flex-1 flex flex-col min-w-0">
+            <div className="flex-1 flex flex-col min-w-0 w-full overflow-x-hidden">
                 {/* Topbar (Mobile) */}
                 <header className="lg:hidden flex items-center justify-between p-4 bg-primary text-white sticky top-0 z-30 shadow-md">
                     <button onClick={() => setIsSidebarOpen(true)}>
@@ -214,116 +212,171 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
 
 // --- Panel Components ---
 
-const DashboardHomePanel: React.FC<{ user: AdminUser; setActivePanel: (panel: AdminPanel) => void }> = ({ user, setActivePanel }) => {
-    const [stats, setStats] = useState({
-        totalBookings: 0,
-        totalRevenue: 0,
-        fleetUtilization: 0,
-        newPartners: 0,
-        pendingEnquiries: 0,
-        pendingReviews: 0,
-        bikeCount: 0
-    });
-    const [loading, setLoading] = useState(true);
+// --- Shared Dashboard Components ---
 
-    useEffect(() => {
-        api.admin.getDashboardStats()
-            .then(setStats)
-            .catch(console.error)
-            .finally(() => setLoading(false));
-    }, []);
+const GradientStatCard = ({ label, value, color, icon: Icon, onClick }: { label: string, value: string | number, color: 'green' | 'blue' | 'purple' | 'orange', icon: any, onClick?: () => void }) => {
+    const gradients: Record<string, string> = {
+        green: 'bg-gradient-to-br from-[#059669] via-[#10B981] to-[#34D399]',
+        blue: 'bg-gradient-to-br from-[#2563EB] via-[#3B82F6] to-[#60A5FA]',
+        purple: 'bg-gradient-to-br from-[#7C3AED] via-[#8B5CF6] to-[#A78BFA]',
+        orange: 'bg-gradient-to-br from-[#EA580C] via-[#F97316] to-[#FB923C]'
+    };
 
-    if (loading) {
-        return <div className="flex justify-center items-center h-64"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div></div>;
-    }
+    const shadows: Record<string, string> = {
+        green: 'shadow-emerald-500/20',
+        blue: 'shadow-blue-500/20',
+        purple: 'shadow-purple-500/20',
+        orange: 'shadow-orange-500/20'
+    };
 
     return (
-        <div className="animate-fade-in">
-            <h1 className="text-3xl font-bold text-text-body">Welcome back, {user.name}!</h1>
-            <p className="text-gray-600 mt-1">Here's a quick overview of your business.</p>
+        <div
+            onClick={onClick}
+            className={`relative p-5 rounded-2xl overflow-hidden shadow-xl ${gradients[color]} ${shadows[color]} transition-all duration-500 hover:-translate-y-1.5 hover:shadow-2xl group ${onClick ? 'cursor-pointer active:scale-95' : ''}`}
+        >
+            <div className="absolute inset-0 bg-white/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+            <div className="absolute -top-10 -right-10 w-32 h-32 bg-white/10 rounded-full blur-3xl transition-transform duration-700 group-hover:scale-125" />
+            <div className="absolute -bottom-8 -left-8 w-24 h-24 bg-black/10 rounded-full blur-2xl" />
 
-            {/* Main Stats Row */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-6 mt-8">
-                <Card className="p-6 text-center bg-green-600 text-white">
-                    <div>
-                        <div className="inline-block p-3 bg-white/20 rounded-full mb-2">
-                            <CreditCardIcon className="w-6 h-6" />
-                        </div>
-                        <h3 className="text-3xl font-bold mb-1">₹{(stats.totalRevenue || 0).toLocaleString()}</h3>
-                        <p className="text-sm">Total Revenue</p>
+            <div className="relative z-10 flex flex-col h-full justify-between">
+                <div className="w-12 h-12 bg-white/20 backdrop-blur-xl rounded-xl flex items-center justify-center mb-6 border border-white/20 shadow-inner group-hover:rotate-6 transition-transform duration-500">
+                    <Icon className="w-6 h-6 text-white" />
+                </div>
+
+                <div>
+                    <h4 className="text-3xl md:text-4xl font-black text-white tracking-tighter leading-none mb-2 italic">
+                        {value}
+                    </h4>
+                    <div className="flex items-center gap-2">
+                        <p className="text-[10px] font-black text-white/70 uppercase tracking-[0.2em]">{label}</p>
                     </div>
-                </Card>
-                <Card className="p-6 text-center bg-blue-600 text-white">
-                    <div>
-                        <div className="inline-block p-3 bg-white/20 rounded-full mb-2">
-                            <ClipboardListIcon className="w-6 h-6" />
-                        </div>
-                        <h3 className="text-3xl font-bold mb-1">{stats.totalBookings}</h3>
-                        <p className="text-sm">Total Bookings</p>
-                    </div>
-                </Card>
-                <Card className="p-6 text-center bg-purple-600 text-white">
-                    <div>
-                        <div className="inline-block p-3 bg-white/20 rounded-full mb-2">
-                            <ViewGridIcon className="w-6 h-6" />
-                        </div>
-                        <h3 className="text-3xl font-bold mb-1">{stats.bikeCount}</h3>
-                        <p className="text-sm">Bikes in Fleet</p>
-                    </div>
-                </Card>
-                <Card className="p-6 text-center bg-orange-600 text-white">
-                    <div>
-                        <div className="inline-block p-3 bg-white/20 rounded-full mb-2">
-                            <ChartBarIcon className="w-6 h-6" />
-                        </div>
-                        <h3 className="text-3xl font-bold mb-1">{stats.fleetUtilization}%</h3>
-                        <p className="text-sm">Fleet Utilization</p>
-                    </div>
-                </Card>
+                </div>
+
+                <div className="mt-4 h-[1px] w-full bg-white/5" />
+            </div>
+        </div>
+    );
+};
+
+const DashboardHomePanel: React.FC<{
+    user: AdminUser;
+    setActivePanel: (panel: AdminPanel) => void;
+    transactions: Transaction[];
+    bikes: Bike[];
+    bikeUnits: BikeUnit[];
+    enquiries: Enquiry[];
+    reviews: Review[];
+    applications: Application[];
+}> = ({ user, setActivePanel, transactions, bikes, bikeUnits, enquiries, reviews, applications }) => {
+    const totalRevenue = transactions.reduce((acc, curr) => acc + curr.amount, 0);
+    const fleetUtilization = bikeUnits.length > 0 ? Math.round((bikeUnits.filter(u => u.status === 'Rented').length / bikeUnits.length) * 100) : 0;
+    const pendingEnquiries = enquiries.filter(e => e.status === 'New').length;
+    const pendingReviews = reviews.filter(r => r.status === 'Pending').length;
+    const newApplications = applications.filter(a => a.status === 'New').length;
+
+    return (
+        <div className="animate-in fade-in slide-in-from-bottom-8 duration-1000">
+            <div className="flex flex-col justify-between items-start mb-10">
+                <div>
+                    <h1 className="text-3xl font-bold text-text-body">Welcome back, {user.name}!</h1>
+                    <p className="text-gray-600 mt-1">Here's a quick overview of your business.</p>
+                </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mt-8">
+                <GradientStatCard
+                    label="Total Revenue"
+                    value={`₹${totalRevenue.toLocaleString()}`}
+                    color="green"
+                    icon={CreditCardIcon}
+                    onClick={() => setActivePanel('transactions')}
+                />
+                <GradientStatCard
+                    label="Total Bookings"
+                    value={transactions.length}
+                    color="blue"
+                    icon={ClipboardListIcon}
+                    onClick={() => setActivePanel('bookings')}
+                />
+                <GradientStatCard
+                    label="Bikes in Fleet"
+                    value={bikes.length}
+                    color="purple"
+                    icon={ViewGridIcon}
+                    onClick={() => setActivePanel('fleet')}
+                />
+                <GradientStatCard
+                    label="Fleet Utilization"
+                    value={`${fleetUtilization}%`}
+                    color="orange"
+                    icon={ChartBarIcon}
+                    onClick={() => setActivePanel('fleet')}
+                />
             </div>
 
             {/* Pending Items Row */}
-            {/* Pending Items Row */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6 mt-6">
-                <Card className="p-5 flex items-center justify-between border-l-4 border-yellow-500">
-                    <div>
-                        <p className="text-gray-600 text-sm font-medium">Pending Enquiries</p>
-                        <h3 className="text-3xl font-bold text-yellow-600 mt-1">{stats.pendingEnquiries}</h3>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-8">
+                <Card className="p-6 border-2 border-yellow-100 bg-white hover:border-yellow-200 transition-all group">
+                    <div className="flex items-center justify-between">
+                        <div>
+                            <p className="text-gray-500 text-xs font-black uppercase tracking-widest mb-1">Pending Enquiries</p>
+                            <h3 className="text-4xl font-black text-yellow-600 italic tracking-tighter">{pendingEnquiries}</h3>
+                        </div>
+                        <div className="bg-yellow-50 p-4 rounded-2xl group-hover:scale-110 transition-transform">
+                            <MailIcon className="w-8 h-8 text-yellow-600" />
+                        </div>
                     </div>
-                    <div className="bg-yellow-100 p-4 rounded-full">
-                        <MailIcon className="w-7 h-7 text-yellow-600" />
-                    </div>
+                    <button onClick={() => setActivePanel('enquiries')} className="mt-4 text-[10px] font-black uppercase tracking-widest text-yellow-600 hover:underline">View All</button>
                 </Card>
-                <Card className="p-5 flex items-center justify-between border-l-4 border-blue-500">
-                    <div>
-                        <p className="text-gray-600 text-sm font-medium">Pending Reviews</p>
-                        <h3 className="text-3xl font-bold text-blue-600 mt-1">{stats.pendingReviews}</h3>
+
+                <Card className="p-6 border-2 border-blue-100 bg-white hover:border-blue-200 transition-all group">
+                    <div className="flex items-center justify-between">
+                        <div>
+                            <p className="text-gray-500 text-xs font-black uppercase tracking-widest mb-1">Pending Reviews</p>
+                            <h3 className="text-4xl font-black text-blue-600 italic tracking-tighter">{pendingReviews}</h3>
+                        </div>
+                        <div className="bg-blue-50 p-4 rounded-2xl group-hover:scale-110 transition-transform">
+                            <StarIcon className="w-8 h-8 text-blue-600" />
+                        </div>
                     </div>
-                    <div className="bg-blue-100 p-4 rounded-full">
-                        <StarIcon className="w-7 h-7 text-blue-600" />
-                    </div>
+                    <button onClick={() => setActivePanel('reviews')} className="mt-4 text-[10px] font-black uppercase tracking-widest text-blue-600 hover:underline">View All</button>
                 </Card>
-                <Card className="p-5 flex items-center justify-between border-l-4 border-green-500">
-                    <div>
-                        <p className="text-gray-600 text-sm font-medium">New Applications</p>
-                        <h3 className="text-3xl font-bold text-green-600 mt-1">{stats.newPartners}</h3>
+
+                <Card className="p-6 border-2 border-emerald-100 bg-white hover:border-emerald-200 transition-all group">
+                    <div className="flex items-center justify-between">
+                        <div>
+                            <p className="text-gray-500 text-xs font-black uppercase tracking-widest mb-1">New Applications</p>
+                            <h3 className="text-4xl font-black text-emerald-600 italic tracking-tighter">{newApplications}</h3>
+                        </div>
+                        <div className="bg-emerald-50 p-4 rounded-2xl group-hover:scale-110 transition-transform">
+                            <UsersIcon className="w-8 h-8 text-emerald-600" />
+                        </div>
                     </div>
-                    <div className="bg-green-100 p-4 rounded-full">
-                        <UsersIcon className="w-7 h-7 text-green-600" />
-                    </div>
+                    <button onClick={() => setActivePanel('applications')} className="mt-4 text-[10px] font-black uppercase tracking-widest text-emerald-600 hover:underline">View All</button>
                 </Card>
             </div>
 
             {/* Quick Actions */}
-            <div className="mt-8">
-                <Card className="p-6">
-                    <h2 className="text-xl font-bold mb-4 text-text-body">Quick Actions</h2>
+            <div className="mt-10">
+                <Card className="p-8 border border-input/30 bg-white shadow-card rounded-2xl">
+                    <div className="flex items-center justify-between mb-6">
+                        <h2 className="text-xl font-black text-text-body tracking-tight uppercase italic">Operations Command</h2>
+                        <span className="px-3 py-1 bg-primary/10 text-primary text-[10px] font-bold uppercase tracking-widest rounded-md">Quick Access</span>
+                    </div>
                     <div className="flex flex-wrap gap-4">
                         <button
                             onClick={() => setActivePanel('reports')}
-                            className="bg-primary text-white font-semibold py-3 px-6 rounded-lg hover:bg-primary-light transition flex items-center gap-2"
+                            className="bg-primary text-white font-bold py-3.5 px-8 rounded-xl hover:bg-black transition-all flex items-center gap-3 shadow-lg shadow-primary/20 active:scale-95 text-[11px] uppercase tracking-widest"
                         >
-                            <ChartBarIcon className="w-5 h-5" /> View Reports
+                            <ChartBarIcon className="w-5 h-5" />
+                            <span>Financial Reports</span>
+                        </button>
+                        <button
+                            onClick={() => setActivePanel('fleet')}
+                            className="bg-secondary text-white font-bold py-3.5 px-8 rounded-xl hover:bg-secondary-light transition-all flex items-center gap-3 shadow-lg shadow-secondary/20 active:scale-95 text-[11px] uppercase tracking-widest"
+                        >
+                            <PlusIcon className="w-5 h-5" />
+                            <span>Expand Catalog</span>
                         </button>
                     </div>
                 </Card>
@@ -364,45 +417,54 @@ const BikeFormModal: React.FC<{ bike: Bike | null; onSave: (bikeData: Bike) => v
         onSave(formData as Bike);
     };
 
-    const inputClass = "w-full p-2 bg-white border border-input rounded-lg mt-1 focus:outline-none focus:ring-2 focus:ring-secondary/50 focus:border-input-focus";
+    const inputClass = "w-full p-2.5 bg-gray-50 border border-gray-100 rounded-xl mt-1 focus:outline-none focus:ring-2 focus:ring-secondary/20 focus:border-secondary transition-all text-sm font-medium";
 
     return (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-            <Card className="w-full max-w-2xl flex flex-col">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+            <Card className="w-full max-w-2xl flex flex-col shadow-2xl rounded-[32px] overflow-hidden border-none">
                 <form onSubmit={handleSubmit}>
-                    <div className="p-6 border-b flex justify-between items-center">
-                        <h2 className="text-xl font-bold">{bike ? 'Edit' : 'Create'} Model Variant</h2>
-                        <button type="button" onClick={onClose}><XIcon className="w-6 h-6" /></button>
-                    </div>
-                    <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            <div><label>Name</label><input type="text" name="name" value={formData.name} onChange={handleChange} className={inputClass} /></div>
-                            <div><label>Type</label><select name="type" value={formData.type} onChange={handleChange} className={`${inputClass} bg-white`}><option>Scooter</option><option>Geared</option><option>Electric</option><option>Superbike</option></select></div>
-                            <div><label>CC / Range</label><input type="text" name="specs.cc" value={formData.specs?.cc} onChange={handleChange} className={inputClass} /></div>
-                            <div><label>Transmission</label><select name="specs.transmission" value={formData.specs?.transmission} onChange={handleChange} className={`${inputClass} bg-white`}><option>Automatic</option><option>Manual</option></select></div>
-                            <div><label>Day Rate (₹)</label><input type="number" name="price.day" value={formData.price?.day} onChange={handleChange} className={inputClass} /></div>
-                            <div><label>Hour Rate (₹)</label><input type="number" name="price.hour" value={formData.price?.hour} onChange={handleChange} className={inputClass} /></div>
-                            <div><label>Deposit (₹)</label><input type="number" name="deposit" value={formData.deposit} onChange={handleChange} className={inputClass} /></div>
-                            <div><label>Availability</label><select name="availability" value={formData.availability} onChange={handleChange} className={`${inputClass} bg-white`}><option>Available</option><option>Limited</option><option>Coming Soon</option></select></div>
+                    <div className="p-8 border-b border-gray-50 flex justify-between items-center bg-white">
+                        <div>
+                            <h2 className="text-2xl font-black text-text-body tracking-tight uppercase italic leading-none">{bike ? 'Edit' : 'Create'} Model Variant</h2>
+                            <p className="text-[10px] font-black text-gray-400 uppercase tracking-[0.2em] mt-2">Master Inventory Data</p>
                         </div>
-                        <div><label>Image URL 1</label><input type="text" name="images.0" value={formData.images?.[0]} onChange={handleChange} className={inputClass} /></div>
-                        <div><label>Image URL 2</label><input type="text" name="images.1" value={formData.images?.[1]} onChange={handleChange} className={inputClass} /></div>
-                        <div><label>Image URL 3</label><input type="text" name="images.2" value={formData.images?.[2]} onChange={handleChange} className={inputClass} /></div>
+                        <button type="button" onClick={onClose} className="p-2 hover:bg-gray-100 rounded-full transition-colors"><XIcon className="w-6 h-6 text-gray-400" /></button>
+                    </div>
+                    <div className="p-6 sm:p-8 space-y-6 max-h-[65vh] overflow-y-auto overflow-x-hidden bg-white custom-scrollbar">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div><label className="text-[10px] font-black uppercase tracking-widest ml-1">Name</label><input type="text" name="name" value={formData.name} onChange={handleChange} className={inputClass} placeholder="e.g. Eeva G1" /></div>
+                            <div><label className="text-[10px] font-black uppercase tracking-widest ml-1">Type</label><select name="type" value={formData.type} onChange={handleChange} className={`${inputClass} bg-gray-50`}><option>Scooter</option><option>Geared</option><option>Electric</option><option>Superbike</option></select></div>
+                            <div><label className="text-[10px] font-black uppercase tracking-widest ml-1">CC / Range</label><input type="text" name="specs.cc" value={formData.specs?.cc} onChange={handleChange} className={inputClass} placeholder="e.g. 100km Range" /></div>
+                            <div><label className="text-[10px] font-black uppercase tracking-widest ml-1">Transmission</label><select name="specs.transmission" value={formData.specs?.transmission} onChange={handleChange} className={`${inputClass} bg-gray-50`}><option>Automatic</option><option>Manual</option></select></div>
+                            <div><label className="text-[10px] font-black uppercase tracking-widest ml-1">Day Rate (₹)</label><input type="number" name="price.day" value={formData.price?.day} onChange={handleChange} className={inputClass} /></div>
+                            <div><label className="text-[10px] font-black uppercase tracking-widest ml-1">Hour Rate (₹)</label><input type="number" name="price.hour" value={formData.price?.hour} onChange={handleChange} className={inputClass} /></div>
+                            <div><label className="text-[10px] font-black uppercase tracking-widest ml-1">Deposit (₹)</label><input type="number" name="deposit" value={formData.deposit} onChange={handleChange} className={inputClass} /></div>
+                            <div><label className="text-[10px] font-black uppercase tracking-widest ml-1">Availability</label><select name="availability" value={formData.availability} onChange={handleChange} className={`${inputClass} bg-gray-50`}><option>Available</option><option>Limited</option><option>Coming Soon</option></select></div>
+                        </div>
+                        <div className="pt-4 space-y-4">
+                            <label className="text-[11px] font-black text-primary uppercase tracking-[0.2em] block">Asset Media</label>
+                            <div className="grid grid-cols-1 gap-3">
+                                <input type="text" name="images.0" value={formData.images?.[0]} onChange={handleChange} className={inputClass} placeholder="Primary Image URL" />
+                                <input type="text" name="images.1" value={formData.images?.[1]} onChange={handleChange} className={inputClass} placeholder="Secondary Image URL" />
+                                <input type="text" name="images.2" value={formData.images?.[2]} onChange={handleChange} className={inputClass} placeholder="Thumbnail/Icon URL" />
+                            </div>
+                        </div>
 
-                        <div className="pt-4 border-t">
-                            <label className="text-sm font-bold block mb-2 text-primary uppercase tracking-widest">Color Variants</label>
-                            <div className="space-y-2">
+                        <div className="pt-6 border-t border-gray-50">
+                            <label className="text-[11px] font-black text-secondary uppercase tracking-[0.2em] block mb-4">Color Palette</label>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 {(formData.colorVariants || []).map((cv, idx) => (
-                                    <div key={idx} className="flex gap-2 items-center">
+                                    <div key={idx} className="flex gap-2 items-center bg-gray-50 p-2 rounded-xl group/color">
+                                        <div className="w-8 h-8 rounded-lg shadow-inner shrink-0" style={{ backgroundColor: cv.colorName.toLowerCase() || '#eee' }} />
                                         <input
-                                            placeholder="Color Name (e.g. Silver)"
+                                            placeholder="Color Name"
                                             value={cv.colorName}
                                             onChange={(e) => {
                                                 const newVariants = [...(formData.colorVariants || [])];
                                                 newVariants[idx].colorName = e.target.value;
                                                 setFormData(prev => ({ ...prev, colorVariants: newVariants }));
                                             }}
-                                            className={`${inputClass} mt-0`}
+                                            className="bg-transparent border-none text-xs font-bold w-full focus:ring-0 min-w-0"
                                         />
                                         <button
                                             type="button"
@@ -412,9 +474,9 @@ const BikeFormModal: React.FC<{ bike: Bike | null; onSave: (bikeData: Bike) => v
                                                     colorVariants: prev.colorVariants?.filter((_, i) => i !== idx)
                                                 }));
                                             }}
-                                            className="p-2 text-red-500 hover:bg-red-50 rounded"
+                                            className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all"
                                         >
-                                            <XIcon className="w-5 h-5" />
+                                            <XIcon className="w-4 h-4" />
                                         </button>
                                     </div>
                                 ))}
@@ -426,16 +488,16 @@ const BikeFormModal: React.FC<{ bike: Bike | null; onSave: (bikeData: Bike) => v
                                             colorVariants: [...(prev.colorVariants || []), { colorName: '', imageUrl: '' }]
                                         }));
                                     }}
-                                    className="text-xs font-bold text-secondary uppercase bg-secondary/5 hover:bg-secondary/10 px-3 py-2 rounded-lg transition-colors flex items-center gap-2 mt-2"
+                                    className="border-2 border-dashed border-gray-100 text-[10px] font-black text-secondary uppercase tracking-widest hover:border-secondary/30 hover:bg-secondary/5 p-4 rounded-xl transition-all flex items-center justify-center gap-2"
                                 >
-                                    <PlusIcon className="w-3.5 h-3.5" /> Add Color Variant
+                                    <PlusIcon className="w-4 h-4" /> Add Color
                                 </button>
                             </div>
                         </div>
                     </div>
-                    <div className="p-4 bg-gray-50 flex justify-end gap-4">
-                        <button type="button" onClick={onClose} className="border border-gray-300 font-semibold py-2 px-4 rounded-lg">Cancel</button>
-                        <button type="submit" className="bg-secondary text-white font-semibold py-2 px-4 rounded-lg">Save Model</button>
+                    <div className="p-6 bg-gray-50 flex justify-end gap-3">
+                        <button type="button" onClick={onClose} className="bg-white text-gray-500 font-bold py-3 px-8 rounded-xl text-xs uppercase tracking-widest hover:bg-gray-100 transition-all">Cancel</button>
+                        <button type="submit" className="bg-secondary text-white font-bold py-3 px-8 rounded-xl text-xs uppercase tracking-widest shadow-lg shadow-secondary/20 hover:bg-secondary-light transition-all active:scale-95">Save Changes</button>
                     </div>
                 </form>
             </Card>
@@ -451,7 +513,6 @@ const BikeManagementPanel: React.FC<{ fleet: Bike[]; setFleet: React.Dispatch<Re
     const handleEdit = (bike: Bike) => { setEditingBike(bike); setIsModalOpen(true); };
     const handleDelete = async (id: number) => {
         if (window.confirm('Are you sure you want to delete this bike?')) {
-            // Find and delete associated units to prevent orphans
             const allUnits = await api.admin.getBikeUnits();
             const associatedUnits = allUnits.filter((u: any) => Number(u.bike_id) === Number(id));
 
@@ -459,7 +520,6 @@ const BikeManagementPanel: React.FC<{ fleet: Bike[]; setFleet: React.Dispatch<Re
                 await api.admin.deleteBikeUnit(unit.id);
             }
 
-            // Delete the main bike record
             await api.admin.deleteBike(id);
             setFleet(currentFleet => currentFleet.filter(b => b.id !== id));
         }
@@ -476,127 +536,153 @@ const BikeManagementPanel: React.FC<{ fleet: Bike[]; setFleet: React.Dispatch<Re
     };
 
     return (
-        <div>
-            <div className="flex justify-between items-center mb-6">
+        <div className="space-y-8 animate-in fade-in duration-500 max-w-full overflow-hidden">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                 <div>
-                    <h1 className="text-3xl font-bold">Model Catalog</h1>
-                    <p className="text-gray-600 mt-1">Define bike variants and master data.</p>
+                    <h1 className="text-3xl font-black text-text-body tracking-tight uppercase italic">Model Catalog</h1>
+                    <p className="text-gray-500 mt-1 font-medium text-sm">Master repository for vehicle variants and performance specs.</p>
                 </div>
-                <button onClick={handleAdd} className="bg-secondary text-white font-semibold py-2 px-4 rounded-lg flex items-center gap-2">
-                    <PlusIcon className="w-5 h-5" /> New Model
+                <button
+                    onClick={handleAdd}
+                    className="bg-secondary text-white font-bold py-3 px-6 rounded-xl flex items-center gap-2 shadow-lg shadow-secondary/20 hover:bg-secondary-light transition-all active:scale-95 text-xs uppercase tracking-widest whitespace-nowrap"
+                >
+                    <PlusIcon className="w-5 h-5" /> New Variant
                 </button>
             </div>
 
-            {/* Mobile Card View */}
-            <div className="md:hidden space-y-4">
+            {/* Mobile Card View (optimized) */}
+            <div className="lg:hidden grid grid-cols-1 sm:grid-cols-2 gap-6">
                 {fleet.map(bike => (
-                    <Card key={bike.id} className="p-0 overflow-hidden group hover:shadow-2xl transition-all duration-500 border-none bg-white relative">
-                        {/* Premium Gradient Overlay */}
+                    <Card key={bike.id} className="p-0 overflow-hidden group hover:shadow-2xl transition-all duration-500 border-none bg-white relative rounded-[28px]">
                         <div className="absolute inset-0 bg-gradient-to-br from-primary/5 via-transparent to-primary/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
 
-                        <div className="h-40 bg-gray-50 flex items-center justify-center p-6 relative overflow-hidden">
+                        <div className="h-44 bg-gray-50 flex items-center justify-center p-8 relative overflow-hidden">
                             <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,theme(colors.gray.200)_0%,transparent_70%)] opacity-30" />
-                            <img className="h-full w-full object-contain drop-shadow-xl group-hover:scale-110 transition-transform duration-700 relative z-10" src={bike.images[0]} alt={bike.name} />
-                            <div className="absolute top-3 right-3 flex flex-wrap gap-1 max-w-[80px] justify-end">
+                            <img className="h-full w-full object-contain drop-shadow-2xl group-hover:scale-110 transition-transform duration-700 relative z-10" src={bike.images[0]} alt={bike.name} />
+                            <div className="absolute top-4 right-4 flex flex-wrap gap-1.5 max-w-[100px] justify-end">
                                 {(bike.colorVariants || []).map((cv, i) => (
-                                    <div key={i} className="w-3 h-3 rounded-full border border-white shadow-sm" title={cv.colorName} style={{ backgroundColor: cv.colorName.toLowerCase() || '#ccc' }} />
+                                    <div key={i} className="w-4 h-4 rounded-full border-2 border-white shadow-md" title={cv.colorName} style={{ backgroundColor: cv.colorName.toLowerCase() || '#ccc' }} />
                                 ))}
                             </div>
                         </div>
 
-                        <div className="p-5 flex flex-col gap-4 relative z-10">
+                        <div className="p-6 flex flex-col gap-6 relative z-10">
                             <div className="flex justify-between items-start">
                                 <div>
-                                    <h3 className="text-xl font-black text-[#0A2540] tracking-tight uppercase italic leading-none mb-1">{bike.name}</h3>
+                                    <h3 className="text-2xl font-black text-[#0A2540] tracking-tight uppercase italic leading-none mb-2">{bike.name}</h3>
                                     <p className="text-[10px] font-black text-gray-400 uppercase tracking-[0.2em]">{bike.specs.cc} &bull; {bike.type}</p>
                                 </div>
-                                <span className={`px-2 py-0.5 text-[9px] font-black rounded-lg border-2 uppercase tracking-widest ${bike.availability === 'Available' ? 'border-emerald-100 bg-emerald-50 text-emerald-600' :
+                                <span className={`px-3 py-1 text-[9px] font-black rounded-lg border-2 uppercase tracking-widest ${bike.availability === 'Available' ? 'border-emerald-100 bg-emerald-50 text-emerald-600' :
                                     bike.availability === 'Limited' ? 'border-amber-100 bg-amber-50 text-amber-600' : 'border-blue-100 bg-blue-50 text-blue-600'
                                     }`}>{bike.availability}</span>
                             </div>
 
-                            <div className="grid grid-cols-2 gap-4 py-3 border-y border-gray-50 text-[11px] font-bold">
-                                <div><span className="text-gray-400 block mb-0.5">Day Rate</span><span className="text-[#0A2540]">₹{bike.price.day}</span></div>
-                                <div><span className="text-gray-400 block mb-0.5">Security</span><span className="text-[#0A2540]">₹{bike.deposit}</span></div>
-                                <div className="col-span-2">
-                                    <span className="text-gray-400 block mb-1">Live Inventory</span>
-                                    <div className="flex gap-2">
-                                        <div className="flex-1 bg-gray-50 rounded-lg p-2 flex flex-col items-center">
-                                            <span className="text-[9px] text-primary">Total</span>
-                                            <span className="text-sm font-black text-primary">{bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id)).length}</span>
-                                        </div>
-                                        <div className="flex-1 bg-gray-50 rounded-lg p-2 flex flex-col items-center">
-                                            <span className="text-[9px] text-emerald-600">Ready</span>
-                                            <span className="text-sm font-black text-emerald-600">{bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id) && u.status === 'Ready').length}</span>
-                                        </div>
-                                        <div className="flex-1 bg-gray-50 rounded-lg p-2 flex flex-col items-center">
-                                            <span className="text-[9px] text-error">Active</span>
-                                            <span className="text-sm font-black text-error">{bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id) && u.status === 'Rented').length}</span>
-                                        </div>
+                            <div className="grid grid-cols-2 gap-6 py-4 border-y border-gray-50">
+                                <div>
+                                    <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Base Day Rate</span>
+                                    <span className="text-lg font-black text-[#0A2540] italic tracking-tighter">₹{bike.price.day}</span>
+                                </div>
+                                <div>
+                                    <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Security Deposit</span>
+                                    <span className="text-lg font-black text-[#0A2540] italic tracking-tighter">₹{bike.deposit}</span>
+                                </div>
+                            </div>
+
+                            <div className="space-y-3">
+                                <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest block">Operational Metrics</span>
+                                <div className="grid grid-cols-3 gap-3">
+                                    <div className="bg-gray-50 rounded-2xl p-3 flex flex-col items-center">
+                                        <span className="text-[8px] font-black text-primary uppercase tracking-widest mb-1">Total</span>
+                                        <span className="text-base font-black text-primary">{bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id)).length}</span>
+                                    </div>
+                                    <div className="bg-emerald-50 rounded-2xl p-3 flex flex-col items-center">
+                                        <span className="text-[8px] font-black text-emerald-600 uppercase tracking-widest mb-1">Ready</span>
+                                        <span className="text-base font-black text-emerald-600">{bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id) && u.status === 'Ready').length}</span>
+                                    </div>
+                                    <div className="bg-red-50 rounded-2xl p-3 flex flex-col items-center">
+                                        <span className="text-[8px] font-black text-error uppercase tracking-widest mb-1">Active</span>
+                                        <span className="text-base font-black text-error">{bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id) && u.status === 'Rented').length}</span>
                                     </div>
                                 </div>
                             </div>
 
-                            <div className="flex justify-end gap-3 pt-2">
-                                <button onClick={() => handleEdit(bike)} className="text-[10px] font-black text-primary uppercase tracking-widest hover:bg-primary/5 px-4 py-2 rounded-lg transition-colors">Configure</button>
-                                <button onClick={() => handleDelete(bike.id)} className="text-[10px] font-black text-error uppercase tracking-widest hover:bg-error/5 px-4 py-2 rounded-lg transition-colors">Retire</button>
+                            <div className="flex gap-3 pt-2">
+                                <button onClick={() => handleEdit(bike)} className="flex-1 bg-primary text-white text-[10px] font-black uppercase tracking-widest py-3.5 rounded-xl hover:bg-black transition-all shadow-md shadow-primary/10">Configure Asset</button>
+                                <button onClick={() => handleDelete(bike.id)} className="p-3.5 text-error bg-red-50 rounded-xl hover:bg-red-100 transition-colors"><TrashIcon className="w-5 h-5" /></button>
                             </div>
                         </div>
                     </Card>
                 ))}
             </div>
 
-            {/* Desktop Table View */}
-            <div className="hidden md:block">
-                <Card className="overflow-hidden">
-                    <div className="overflow-x-auto">
-                        <table className="min-w-full text-sm divide-y divide-card">
-                            <thead className="bg-gray-50/50">
-                                <tr>
-                                    <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Bike</th>
-                                    <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Type</th>
-                                    <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Rates</th>
-                                    <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Deposit</th>
-                                    <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Fleet (T/B/A)</th>
-                                    <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Status</th>
-                                    <th scope="col" className="px-6 py-3 text-right text-xs font-semibold text-text-muted uppercase tracking-wider">Actions</th>
+            {/* Desktop Table View (Premium & Non-overflowing) */}
+            <div className="hidden lg:block">
+                <Card className="rounded-[32px] overflow-hidden border-none shadow-xl bg-white p-0">
+                    <div className="max-w-full overflow-x-auto scrollbar-hide">
+                        <table className="w-full text-sm border-collapse">
+                            <thead>
+                                <tr className="bg-gray-50/50">
+                                    <th className="px-5 py-5 text-left text-[10px] font-black text-text-muted uppercase tracking-[0.2em]">Vehicle Model</th>
+                                    <th className="px-5 py-5 text-left text-[10px] font-black text-text-muted uppercase tracking-[0.2em]">Category</th>
+                                    <th className="px-5 py-5 text-left text-[10px] font-black text-text-muted uppercase tracking-[0.2em]">Commercials</th>
+                                    <th className="px-5 py-5 text-left text-[10px] font-black text-text-muted uppercase tracking-[0.2em]">Live Inventory</th>
+                                    <th className="px-5 py-5 text-left text-[10px] font-black text-text-muted uppercase tracking-[0.2em]">Status</th>
+                                    <th className="px-5 py-5 text-right text-[10px] font-black text-text-muted uppercase tracking-[0.2em]">Control</th>
                                 </tr>
                             </thead>
-                            <tbody className="bg-white divide-y divide-card">
+                            <tbody className="divide-y divide-gray-50">
                                 {fleet.map(bike => (
-                                    <tr key={bike.id}>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <div className="flex items-center">
-                                                <div className="flex-shrink-0 h-12 w-16">
-                                                    <img className="h-12 w-16 object-cover rounded-md bg-gray-100" src={bike.images[0]} alt={bike.name} />
+                                    <tr key={bike.id} className="hover:bg-gray-50/30 transition-colors group">
+                                        <td className="px-5 py-5 whitespace-nowrap">
+                                            <div className="flex items-center gap-5">
+                                                <div className="w-20 h-16 bg-gray-50 rounded-2xl flex items-center justify-center p-2 group-hover:scale-110 transition-transform duration-500 overflow-hidden relative">
+                                                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,white_0%,transparent_100%)] opacity-50" />
+                                                    <img className="h-full w-full object-contain drop-shadow-md relative z-10" src={bike.images[0]} alt={bike.name} />
                                                 </div>
-                                                <div className="ml-4">
-                                                    <div className="font-medium text-text-body">{bike.name}</div>
-                                                    <div className="text-text-muted text-xs">{bike.specs.cc}</div>
+                                                <div>
+                                                    <div className="text-lg font-black text-text-body italic tracking-tighter leading-none mb-1">{bike.name}</div>
+                                                    <div className="flex items-center gap-2">
+                                                        <div className="flex -space-x-1">
+                                                            {(bike.colorVariants || []).map((cv, i) => (
+                                                                <div key={i} className="w-2.5 h-2.5 rounded-full border border-white" style={{ backgroundColor: cv.colorName.toLowerCase() || '#eee' }} />
+                                                            ))}
+                                                        </div>
+                                                        <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">{bike.specs.cc}</span>
+                                                    </div>
                                                 </div>
                                             </div>
                                         </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-text-muted">{bike.type}</td>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <div className="text-text-body font-medium">₹{bike.price.day} / day</div>
-                                            <div className="text-text-muted text-xs">₹{bike.price.hour} / hr</div>
+                                        <td className="px-5 py-5 whitespace-nowrap">
+                                            <span className="px-3 py-1 bg-gray-100 text-gray-500 text-[10px] font-black uppercase tracking-widest rounded-lg">{bike.type}</span>
                                         </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-text-muted">₹{bike.deposit}</td>
-                                        <td className="px-6 py-4 whitespace-nowrap">
+                                        <td className="px-5 py-5 whitespace-nowrap">
                                             <div className="flex flex-col">
-                                                <span className="text-xs font-bold text-text-body">Live Stock: {bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id)).length}</span>
-                                                <span className="text-[10px] text-error">On Field: {bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id) && u.status === 'Rented').length}</span>
-                                                <span className="text-[10px] text-success">At Hub: {bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id) && u.status === 'Ready').length}</span>
+                                                <span className="text-sm font-black text-text-body italic tracking-tighter">₹{bike.price.day} / DAY</span>
+                                                <span className="text-[10px] font-bold text-gray-400">₹{bike.deposit} Security</span>
                                             </div>
                                         </td>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${bike.availability === 'Available' ? 'bg-green-100 text-green-800' :
-                                                bike.availability === 'Limited' ? 'bg-yellow-100 text-yellow-800' : 'bg-blue-100 text-blue-800'
+                                        <td className="px-5 py-5 whitespace-nowrap">
+                                            <div className="flex items-center gap-3">
+                                                <div className="flex flex-col items-center justify-center w-12 h-12 bg-primary/5 rounded-2xl border border-primary/10">
+                                                    <span className="text-[8px] font-black text-primary uppercase mb-0.5">TOT</span>
+                                                    <span className="text-sm font-black text-primary">{bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id)).length}</span>
+                                                </div>
+                                                <div className="flex flex-col items-center justify-center w-12 h-12 bg-emerald-50 rounded-2xl border border-emerald-100">
+                                                    <span className="text-[8px] font-black text-emerald-600 uppercase mb-0.5">RDY</span>
+                                                    <span className="text-sm font-black text-emerald-600">{bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id) && u.status === 'Ready').length}</span>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td className="px-5 py-5 whitespace-nowrap">
+                                            <span className={`px-3 py-1 text-[9px] font-black rounded-lg border-2 uppercase tracking-widest ${bike.availability === 'Available' ? 'border-emerald-100 bg-emerald-50 text-emerald-600' :
+                                                bike.availability === 'Limited' ? 'border-amber-100 bg-amber-50 text-amber-600' : 'border-blue-100 bg-blue-50 text-blue-600'
                                                 }`}>{bike.availability}</span>
                                         </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-right font-medium space-x-4">
-                                            <button onClick={() => handleEdit(bike)} className="text-primary hover:underline">Edit</button>
-                                            <button onClick={() => handleDelete(bike.id)} className="text-error hover:underline">Delete</button>
+                                        <td className="px-5 py-5 whitespace-nowrap text-right">
+                                            <div className="flex items-center justify-end gap-2">
+                                                <button onClick={() => handleEdit(bike)} className="p-2.5 text-primary hover:bg-primary/5 rounded-xl transition-all" title="Configure"><PencilAltIcon className="w-5 h-5" /></button>
+                                                <button onClick={() => handleDelete(bike.id)} className="p-2.5 text-error hover:bg-red-50 rounded-xl transition-all" title="Retire Asset"><TrashIcon className="w-5 h-5" /></button>
+                                            </div>
                                         </td>
                                     </tr>
                                 ))}
@@ -614,37 +700,42 @@ const LocationFormModal: React.FC<{ location: PickupLocation | null, onSave: (lo
     const [name, setName] = useState(location?.name || '');
     const [status, setStatus] = useState<LocationStatus>(location?.status || 'active');
 
+    const inputClass = "w-full p-2.5 bg-gray-50 border border-gray-100 rounded-xl mt-1 focus:outline-none focus:ring-2 focus:ring-secondary/20 focus:border-secondary transition-all text-sm font-medium";
+
     return (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-            <Card className="w-full max-w-md">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+            <Card className="w-full max-w-md shadow-2xl rounded-[32px] overflow-hidden border-none">
                 <form onSubmit={(e) => { e.preventDefault(); onSave({ name, status }, location?.name || undefined); }}>
-                    <div className="p-6 border-b flex justify-between items-center">
-                        <h2 className="text-xl font-bold">{location ? 'Edit' : 'Add'} Location</h2>
-                        <button type="button" onClick={onClose}><XIcon className="w-6 h-6" /></button>
-                    </div>
-                    <div className="p-6 space-y-4">
+                    <div className="p-8 border-b border-gray-50 flex justify-between items-center bg-white">
                         <div>
-                            <label className="block text-sm font-medium mb-1">Location Name</label>
-                            <input type="text" value={name} onChange={e => setName(e.target.value)} className="w-full p-2 bg-white border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-secondary/50" />
+                            <h2 className="text-2xl font-black text-text-body tracking-tight uppercase italic leading-none">{location ? 'Edit' : 'Add'} Location</h2>
+                            <p className="text-[10px] font-black text-gray-400 uppercase tracking-[0.2em] mt-2">Operational Hub Registry</p>
+                        </div>
+                        <button type="button" onClick={onClose} className="p-2 hover:bg-gray-100 rounded-full transition-colors"><XIcon className="w-6 h-6 text-gray-400" /></button>
+                    </div>
+                    <div className="p-6 sm:p-8 space-y-6 bg-white overflow-x-hidden">
+                        <div>
+                            <label className="text-[10px] font-black uppercase tracking-widest ml-1">Location Name</label>
+                            <input type="text" value={name} onChange={e => setName(e.target.value)} className={inputClass} placeholder="e.g. MG Road Hub" />
                         </div>
                         <div>
-                            <label className="block text-sm font-medium mb-1">Status</label>
-                            <select value={status} onChange={e => setStatus(e.target.value as LocationStatus)} className="w-full p-2 bg-white border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-secondary/50">
-                                <option value="active">Active (Green)</option>
-                                <option value="busy">Busy (Orange)</option>
-                                <option value="unavailable">Unavailable (Gray)</option>
+                            <label className="text-[10px] font-black uppercase tracking-widest ml-1">Live Status</label>
+                            <select value={status} onChange={e => setStatus(e.target.value as LocationStatus)} className={inputClass}>
+                                <option value="active">Active (Full Service)</option>
+                                <option value="busy">Busy (Limited Slots)</option>
+                                <option value="unavailable">Unavailable (Temporarily Closed)</option>
                             </select>
                         </div>
                     </div>
-                    <div className="p-4 bg-gray-50 flex justify-end gap-4">
-                        <button type="button" onClick={onClose} className="border border-gray-300 font-semibold py-2 px-4 rounded-lg">Cancel</button>
-                        <button type="submit" className="bg-secondary text-white font-semibold py-2 px-4 rounded-lg">Save</button>
+                    <div className="p-6 bg-gray-50 flex justify-end gap-3">
+                        <button type="button" onClick={onClose} className="bg-white text-gray-400 font-bold py-3 px-8 rounded-xl text-xs uppercase tracking-widest hover:bg-gray-100 transition-all">Cancel</button>
+                        <button type="submit" className="bg-secondary text-white font-bold py-3 px-8 rounded-xl text-xs uppercase tracking-widest shadow-lg shadow-secondary/20 hover:bg-secondary-light transition-all active:scale-95">Save Location</button>
                     </div>
                 </form>
             </Card>
         </div>
-    )
-}
+    );
+};
 
 const LocationManagementPanel: React.FC<{ locations: PickupLocation[]; setLocations: React.Dispatch<React.SetStateAction<PickupLocation[]>> }> = ({ locations, setLocations }) => {
     const [isModalOpen, setIsModalOpen] = useState(false);
@@ -661,7 +752,6 @@ const LocationManagementPanel: React.FC<{ locations: PickupLocation[]; setLocati
     const handleSave = async (location: PickupLocation, originalName?: string) => {
         if (originalName) {
             await api.admin.updateLocation(originalName, location.name);
-            // Note: Since API might not support updating status yet, we just update local state
             setLocations(prev => prev.map(l => l.name === originalName ? location : l));
         } else {
             await api.admin.createLocation(location.name);
@@ -671,34 +761,48 @@ const LocationManagementPanel: React.FC<{ locations: PickupLocation[]; setLocati
     };
 
     return (
-        <div>
-            <div className="flex justify-between items-center mb-6">
+        <div className="animate-in fade-in duration-500 max-w-4xl">
+            <div className="flex justify-between items-center mb-10">
                 <div>
-                    <h1 className="text-3xl font-bold">Pickup Locations</h1>
-                    <p className="text-gray-600 mt-1">Manage pickup and drop-off points.</p>
+                    <h1 className="text-3xl font-black text-text-body tracking-tight uppercase italic leading-none mb-2">Network Nodes</h1>
+                    <p className="text-gray-500 font-medium text-sm">Strategic pickup and drop-off logistics hubs.</p>
                 </div>
-                <button onClick={handleAdd} className="bg-secondary text-white font-semibold py-2 px-4 rounded-lg flex items-center gap-2"><PlusIcon className="w-5 h-5" /> Add Location</button>
+                <button
+                    onClick={handleAdd}
+                    className="bg-secondary text-white font-bold py-3.5 px-8 rounded-xl flex items-center gap-2 shadow-lg shadow-secondary/20 hover:bg-secondary-light transition-all active:scale-95 text-[10px] uppercase tracking-[0.2em]"
+                >
+                    <PlusIcon className="w-5 h-5" /> Add Node
+                </button>
             </div>
-            <Card className="p-6">
-                <ul className="space-y-3">
+
+            <Card className="rounded-[32px] overflow-hidden border-none shadow-xl bg-white p-2">
+                <div className="divide-y divide-gray-50">
                     {locations.map(location => (
-                        <li key={location.name} className="flex justify-between items-center p-3 bg-accent rounded-lg">
-                            <div className="flex items-center gap-3">
-                                <span className="font-medium">{location.name}</span>
-                                <span className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded-full ${location.status === 'active' ? 'bg-green-100 text-green-700' :
-                                    location.status === 'busy' ? 'bg-orange-100 text-orange-700' :
-                                        'bg-gray-100 text-gray-700'
+                        <div key={location.name} className="flex justify-between items-center p-6 hover:bg-gray-50/50 transition-colors group">
+                            <div className="flex items-center gap-6">
+                                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border-2 transition-transform duration-500 group-hover:scale-110 ${location.status === 'active' ? 'border-emerald-100 bg-emerald-50 text-emerald-600' :
+                                    location.status === 'busy' ? 'border-orange-100 bg-orange-50 text-orange-600' :
+                                        'border-gray-100 bg-gray-50 text-gray-400'
                                     }`}>
-                                    {location.status}
-                                </span>
+                                    <LocationMarkerIcon className="w-6 h-6" />
+                                </div>
+                                <div>
+                                    <span className="text-lg font-black text-text-body italic tracking-tighter leading-none block mb-1">{location.name}</span>
+                                    <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full ${location.status === 'active' ? 'bg-emerald-50 text-emerald-600' :
+                                        location.status === 'busy' ? 'bg-orange-50 text-orange-600' :
+                                            'bg-gray-50 text-gray-400'
+                                        }`}>
+                                        {location.status === 'active' ? 'Full Service' : location.status === 'busy' ? 'Busy' : 'Closed'}
+                                    </span>
+                                </div>
                             </div>
-                            <div className="space-x-4">
-                                <button onClick={() => handleEdit(location)} className="text-primary hover:underline text-sm font-medium">Edit</button>
-                                <button onClick={() => handleDelete(location.name)} className="text-error hover:underline text-sm font-medium">Delete</button>
+                            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                <button onClick={() => handleEdit(location)} className="p-3 text-primary hover:bg-primary/5 rounded-xl transition-all" title="Edit Hub"><PencilAltIcon className="w-5 h-5" /></button>
+                                <button onClick={() => handleDelete(location.name)} className="p-3 text-error hover:bg-red-50 rounded-xl transition-all" title="Retire Node"><TrashIcon className="w-5 h-5" /></button>
                             </div>
-                        </li>
+                        </div>
                     ))}
-                </ul>
+                </div>
             </Card>
             {isModalOpen && <LocationFormModal location={editingLocation} onSave={handleSave} onClose={() => setIsModalOpen(false)} />}
         </div>
@@ -731,7 +835,7 @@ const OfferFormModal: React.FC<{ offer: Partial<Offer> | null, onSave: (offer: O
                         <h2 className="text-xl font-bold">{offer?.id ? 'Edit' : 'Add'} Offer</h2>
                         <button type="button" onClick={onClose}><XIcon className="w-6 h-6" /></button>
                     </div>
-                    <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
+                    <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto overflow-x-hidden">
                         <div><label>Title</label><input type="text" name="title" value={formData.title || ''} onChange={handleChange} className={inputClass} /></div>
                         <div><label>Code</label><input type="text" name="code" value={formData.code || ''} onChange={handleChange} className={inputClass} /></div>
                         <div className="grid grid-cols-2 gap-4">
@@ -877,66 +981,53 @@ const EnquiryManagementPanel: React.FC<{ enquiries: Enquiry[]; setEnquiries: Rea
     };
 
     return (
-        <div>
-            <h1 className="text-3xl font-bold">Enquiries</h1>
-            <p className="text-gray-600 mt-1">View messages from customers.</p>
-
-            {/* Mobile Card View */}
-            <div className="md:hidden mt-8 bg-white rounded-lg shadow-sm overflow-hidden">
-                <ul className="divide-y divide-gray-200">
-                    {enquiries.map(enquiry => (
-                        <li key={enquiry.id} className="p-4">
-                            <div className="flex justify-between items-start">
-                                <div>
-                                    <p className="font-semibold text-primary">{enquiry.name}</p>
-                                    <p className="text-sm text-gray-500">{enquiry.email}</p>
-                                </div>
-                                <span className={`flex-shrink-0 px-2 py-1 text-xs font-semibold rounded-full ${enquiry.status === 'New' ? 'bg-blue-100 text-blue-800' :
-                                    enquiry.status === 'Read' ? 'bg-gray-100 text-gray-800' : 'bg-green-100 text-green-800'
-                                    }`}>{enquiry.status}</span>
-                            </div>
-                            <p className="text-sm text-gray-600 mt-2 pt-2 border-t border-gray-100 truncate">{enquiry.message}</p>
-                            <div className="mt-3 flex justify-end gap-4">
-                                <button onClick={() => setViewingEnquiry(enquiry)} className="text-primary hover:underline font-medium text-sm">View</button>
-                                <button onClick={() => handleDelete(enquiry.id)} className="text-error hover:underline font-medium text-sm">Delete</button>
-                            </div>
-                        </li>
-                    ))}
-                </ul>
+        <div className="animate-in fade-in duration-500 max-w-full">
+            <div className="flex justify-between items-center mb-10">
+                <div>
+                    <h1 className="text-3xl font-black text-text-body tracking-tight uppercase italic leading-none mb-2">Comms Center</h1>
+                    <p className="text-gray-500 font-medium text-sm">Customer incoming enquries and outreach tracking.</p>
+                </div>
             </div>
 
-
-            {/* Desktop Table View */}
-            <div className="hidden md:block mt-8">
-                <Card className="overflow-hidden">
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-sm">
-                            <thead className="bg-gray-50/50">
-                                <tr >
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">From</th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Message</th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Status</th>
-                                    <th className="px-6 py-3 text-right text-xs font-semibold text-text-muted uppercase tracking-wider">Actions</th>
+            <div className="hidden lg:block">
+                <Card className="rounded-[32px] overflow-hidden border-none shadow-xl bg-white p-0">
+                    <div className="max-w-full overflow-x-auto scrollbar-hide">
+                        <table className="w-full text-sm border-collapse">
+                            <thead>
+                                <tr className="bg-gray-50/50">
+                                    <th className="px-8 py-5 text-left text-[10px] font-black text-text-muted uppercase tracking-[0.2em]">Contact</th>
+                                    <th className="px-8 py-5 text-left text-[10px] font-black text-text-muted uppercase tracking-[0.2em]">Intel</th>
+                                    <th className="px-8 py-5 text-left text-[10px] font-black text-text-muted uppercase tracking-[0.2em]">Status</th>
+                                    <th className="px-8 py-5 text-right text-[10px] font-black text-text-muted uppercase tracking-[0.2em]">Control</th>
                                 </tr>
                             </thead>
-                            <tbody className="bg-white divide-y divide-card">
+                            <tbody className="divide-y divide-gray-50">
                                 {enquiries.map(enquiry => (
-                                    <tr key={enquiry.id}>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <div className="font-medium">{enquiry.name}</div>
-                                            <div className="text-text-muted text-xs">{enquiry.email}</div>
+                                    <tr key={enquiry.id} className="hover:bg-gray-50/30 transition-colors group">
+                                        <td className="px-8 py-5 whitespace-nowrap">
+                                            <div className="flex items-center gap-4">
+                                                <div className="w-12 h-12 rounded-2xl bg-primary/5 flex items-center justify-center text-primary font-black text-base italic border border-primary/10">
+                                                    {enquiry.name.charAt(0).toUpperCase()}
+                                                </div>
+                                                <div>
+                                                    <div className="text-base font-black text-text-body italic tracking-tight">{enquiry.name}</div>
+                                                    <div className="text-[10px] text-gray-400 font-bold">{enquiry.email}</div>
+                                                </div>
+                                            </div>
                                         </td>
-                                        <td className="px-6 py-4 max-w-sm text-text-muted truncate">
-                                            {enquiry.message}
+                                        <td className="px-8 py-5 max-w-sm">
+                                            <p className="text-gray-500 text-xs font-medium truncate italic leading-relaxed">"{enquiry.message}"</p>
                                         </td>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${enquiry.status === 'New' ? 'bg-blue-100 text-blue-800' :
-                                                enquiry.status === 'Read' ? 'bg-gray-100 text-gray-800' : 'bg-green-100 text-green-800'
+                                        <td className="px-8 py-5 whitespace-nowrap">
+                                            <span className={`px-3 py-1 text-[9px] font-black rounded-lg border-2 uppercase tracking-widest ${enquiry.status === 'New' ? 'border-primary/20 bg-primary/10 text-primary' :
+                                                enquiry.status === 'Read' ? 'border-gray-100 bg-gray-50 text-gray-400' : 'border-emerald-100 bg-emerald-50 text-emerald-600'
                                                 }`}>{enquiry.status}</span>
                                         </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-right font-medium space-x-4">
-                                            <button onClick={() => setViewingEnquiry(enquiry)} className="text-primary hover:underline">View</button>
-                                            <button onClick={() => handleDelete(enquiry.id)} className="text-error hover:underline">Delete</button>
+                                        <td className="px-8 py-5 whitespace-nowrap text-right">
+                                            <div className="flex items-center justify-end gap-2">
+                                                <button onClick={() => setViewingEnquiry(enquiry)} className="p-3 text-primary hover:bg-primary/5 rounded-xl transition-all" title="View Transmission"><ViewGridIcon className="w-5 h-5" /></button>
+                                                <button onClick={() => handleDelete(enquiry.id)} className="p-3 text-error hover:bg-red-50 rounded-xl transition-all" title="Archive Message"><TrashIcon className="w-5 h-5" /></button>
+                                            </div>
                                         </td>
                                     </tr>
                                 ))}
@@ -946,17 +1037,64 @@ const EnquiryManagementPanel: React.FC<{ enquiries: Enquiry[]; setEnquiries: Rea
                 </Card>
             </div>
 
-            {viewingEnquiry && (
-                <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-                    <Card className="w-full max-w-lg">
-                        <div className="p-6 border-b flex justify-between items-center"><h2 className="text-xl font-bold">Enquiry from {viewingEnquiry.name}</h2><button onClick={() => setViewingEnquiry(null)}><XIcon className="w-6 h-6" /></button></div>
-                        <div className="p-6 space-y-2">
-                            <p><strong>Email:</strong> {viewingEnquiry.email}</p>
-                            <p><strong>Phone:</strong> {viewingEnquiry.phone}</p>
-                            <p className="pt-2"><strong>Message:</strong></p>
-                            <p className="bg-accent p-3 rounded-md">{viewingEnquiry.message}</p>
+            {/* Mobile Cards */}
+            <div className="lg:hidden grid grid-cols-1 md:grid-cols-2 gap-4">
+                {enquiries.map(enquiry => (
+                    <Card key={enquiry.id} className="p-6 border-none shadow-lg rounded-[28px] group hover:shadow-2xl transition-all duration-500 bg-white" onClick={() => setViewingEnquiry(enquiry)}>
+                        <div className="flex justify-between items-start mb-6">
+                            <div className="flex items-center gap-4">
+                                <div className="w-12 h-12 rounded-2xl bg-primary shadow-lg shadow-primary/20 flex items-center justify-center text-white font-black text-lg italic">
+                                    {enquiry.name.charAt(0).toUpperCase()}
+                                </div>
+                                <div>
+                                    <h4 className="text-lg font-black text-text-body italic tracking-tight leading-none mb-1">{enquiry.name}</h4>
+                                    <p className="text-[10px] text-gray-400 font-bold truncate max-w-[140px]">{enquiry.email}</p>
+                                </div>
+                            </div>
+                            <span className={`text-[9px] font-black px-2.5 py-1 rounded-lg border-2 uppercase tracking-widest ${enquiry.status === 'New' ? 'border-primary/20 bg-primary/10 text-primary' : 'border-gray-100 bg-gray-50 text-gray-400'}`}>{enquiry.status}</span>
                         </div>
-                        <div className="p-4 bg-gray-50 flex justify-end"><button onClick={() => setViewingEnquiry(null)} className="border border-gray-300 font-semibold py-2 px-4 rounded-lg">Close</button></div>
+                        <div className="bg-gray-50 p-4 rounded-2xl mb-6 border border-gray-100/50">
+                            <p className="text-xs text-gray-500 line-clamp-3 italic leading-relaxed">"{enquiry.message}"</p>
+                        </div>
+                        <div className="flex gap-3">
+                            <button className="flex-1 bg-primary text-white text-[10px] font-black uppercase tracking-[0.2em] py-4 rounded-xl shadow-lg shadow-primary/10 active:scale-95 transition-all">Interrogate</button>
+                            <button onClick={(e) => { e.stopPropagation(); handleDelete(enquiry.id); }} className="p-4 bg-red-50 text-error rounded-xl hover:bg-red-100 transition-colors"><TrashIcon className="w-5 h-5" /></button>
+                        </div>
+                    </Card>
+                ))}
+            </div>
+
+            {viewingEnquiry && (
+                <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+                    <Card className="w-full max-w-lg shadow-2xl rounded-[32px] overflow-hidden border-none animate-in zoom-in-95 duration-300">
+                        <div className="p-8 border-b border-gray-50 flex justify-between items-center bg-white">
+                            <div>
+                                <h2 className="text-2xl font-black text-text-body tracking-tight uppercase italic leading-none">Transmission Intel</h2>
+                                <p className="text-[10px] font-black text-gray-400 uppercase tracking-[0.2em] mt-2">Source Origin: {viewingEnquiry.name}</p>
+                            </div>
+                            <button onClick={() => setViewingEnquiry(null)} className="p-2 hover:bg-gray-100 rounded-full transition-colors"><XIcon className="w-6 h-6 text-gray-400" /></button>
+                        </div>
+                        <div className="p-6 sm:p-8 space-y-6 bg-white overflow-x-hidden">
+                            <div className="grid grid-cols-2 gap-4">
+                                <div className="bg-gray-50 p-5 rounded-2xl border border-gray-100">
+                                    <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Electronic Mail</span>
+                                    <span className="text-sm font-bold text-text-body break-all">{viewingEnquiry.email}</span>
+                                </div>
+                                <div className="bg-gray-50 p-5 rounded-2xl border border-gray-100">
+                                    <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Secure Comms Alias</span>
+                                    <span className="text-sm font-bold text-text-body">{viewingEnquiry.phone}</span>
+                                </div>
+                            </div>
+                            <div>
+                                <span className="text-[10px] font-black text-primary uppercase tracking-widest block mb-3 ml-1">Encrypted Payload</span>
+                                <div className="bg-gray-50 p-8 rounded-[28px] border-2 border-dashed border-gray-200">
+                                    <p className="text-sm text-gray-600 italic leading-relaxed whitespace-pre-wrap font-medium">"{viewingEnquiry.message}"</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div className="p-6 bg-gray-50 flex justify-end">
+                            <button onClick={() => setViewingEnquiry(null)} className="bg-primary text-white font-bold py-4 px-12 rounded-xl text-[10px] uppercase tracking-[0.2em] shadow-xl shadow-primary/20 transition-all active:scale-95">Declassify</button>
+                        </div>
                     </Card>
                 </div>
             )}

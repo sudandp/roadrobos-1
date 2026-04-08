@@ -915,7 +915,7 @@ const VehicleSpecsPanel: React.FC<{
                     </button>
                 </div>
 
-                <div className="flex-1 overflow-y-auto custom-scrollbar p-8 pt-2 space-y-10 relative">
+                <div className="flex-1 overflow-y-auto overflow-x-hidden custom-scrollbar p-6 sm:p-8 pt-2 space-y-10 relative">
                     <div className="absolute top-0 left-0 right-0 h-px bg-gray-100 mx-6" />
 
                     {/* Floating decorative dots */}
@@ -976,7 +976,7 @@ const VehicleSpecsPanel: React.FC<{
                                         TOTAL: ₹{bike.spareParts.reduce((acc, p) => acc + (p.total || 0), 0)}
                                     </span>
                                 </div>
-                                <div className="max-h-60 overflow-y-auto">
+                                <div className="max-h-60 overflow-auto custom-scrollbar">
                                     <table className="w-full text-[11px] font-bold">
                                         <thead className="sticky top-0 bg-white shadow-sm text-gray-400 uppercase tracking-widest">
                                             <tr>

@@ -8,7 +8,7 @@ export const bikes: Bike[] = [
     name: 'Zelio Eeva E (Silver)',
     images: bikeImages.zeeoneevasilver, // Silver variant
     type: 'Electric',
-    specs: { cc: 'Top Speed: 50 km/h', transmission: 'Automatic' },
+    specs: { cc: 'Unlimited km', transmission: 'Automatic' },
     price: { hour: 35, day: 450, week: 1850, month: 6999, quarterly: 35000, yearly: 70000 },
     minBookingDur: { hour: 10, day: 1 },
     kmLimit: { hour: 10, day: 120, week: 700, month: 2500 },
@@ -24,7 +24,7 @@ export const bikes: Bike[] = [
     name: 'Zelio Eeva E (Red)',
     images: bikeImages.zeeoneevaered, // Red variant
     type: 'Electric',
-    specs: { cc: 'Top Speed: 50 km/h', transmission: 'Automatic' },
+    specs: { cc: 'Unlimited km', transmission: 'Automatic' },
     price: { hour: 35, day: 450, week: 1850, month: 6999, quarterly: 35000, yearly: 70000 },
     minBookingDur: { hour: 10, day: 1 },
     kmLimit: { hour: 10, day: 120, week: 700, month: 2500 },
@@ -40,7 +40,7 @@ export const bikes: Bike[] = [
     name: 'Zelio Eeva E (Blue)',
     images: bikeImages.zeeoneevaeblue, // Blue variant
     type: 'Electric',
-    specs: { cc: 'Top Speed: 50 km/h', transmission: 'Automatic' },
+    specs: { cc: 'Unlimited km', transmission: 'Automatic' },
     price: { hour: 35, day: 450, week: 1850, month: 6999, quarterly: 35000, yearly: 70000 },
     minBookingDur: { hour: 10, day: 1 },
     kmLimit: { hour: 10, day: 120, week: 700, month: 2500 },
@@ -56,7 +56,7 @@ export const bikes: Bike[] = [
     name: 'Zelio Eeva E (White)',
     images: bikeImages.zeeoneevaewhite, // White variant
     type: 'Electric',
-    specs: { cc: 'Top Speed: 50 km/h', transmission: 'Automatic' },
+    specs: { cc: 'Unlimited km', transmission: 'Automatic' },
     price: { hour: 35, day: 450, week: 1850, month: 6999, quarterly: 35000, yearly: 70000 },
     minBookingDur: { hour: 10, day: 1 },
     kmLimit: { hour: 10, day: 120, week: 700, month: 2500 },
@@ -72,7 +72,7 @@ export const bikes: Bike[] = [
     name: 'Zelio Eeva E (Black)',
     images: bikeImages.zeeoneevaeblack, // Black variant
     type: 'Electric',
-    specs: { cc: 'Top Speed: 50 km/h', transmission: 'Automatic' },
+    specs: { cc: 'Unlimited km', transmission: 'Automatic' },
     price: { hour: 35, day: 450, week: 1850, month: 6999, quarterly: 35000, yearly: 70000 },
     minBookingDur: { hour: 10, day: 1 },
     kmLimit: { hour: 10, day: 120, week: 700, month: 2500 },
@@ -88,7 +88,7 @@ export const bikes: Bike[] = [
     name: 'Ather 450X',
     images: bikeImages.ather450x,
     type: 'Electric',
-    specs: { cc: 'Electric', transmission: 'Automatic' },
+    specs: { cc: 'Unlimited km', transmission: 'Automatic' },
     price: { hour: 40, day: 443, week: 3100, month: 6999, quarterly: 35000, yearly: 159600 },
     minBookingDur: { hour: 10, day: 1 },
     kmLimit: { hour: 10, day: 120, week: 700, month: 2500 },

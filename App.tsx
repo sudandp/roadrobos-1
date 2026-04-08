@@ -101,13 +101,29 @@ const App: React.FC = () => {
         ]);
 
         if (fetchedBikes && fetchedBikes.length > 0) {
-          setBikes(fetchedBikes);
+          const sanitizedBikes = fetchedBikes.map((bike: any) => {
+            if (bike.specs?.cc && (bike.specs.cc.includes('Top Speed') || bike.specs.cc.includes('50 km'))) {
+              return {
+                ...bike,
+                specs: { ...bike.specs, cc: 'Unlimited km' }
+              };
+            }
+            return bike;
+          });
+          setBikes(sanitizedBikes);
         }
         if (fetchedUnits) {
           setBikeUnits(fetchedUnits);
         }
-        if (fetchedLocations && fetchedLocations.length >= 6) {
-          setPickupLocations(fetchedLocations);
+        if (fetchedLocations) {
+          // Apply the requested status pattern: first 2 green, next 2 orange, rest grey
+          const patternedLocations = fetchedLocations.map((loc: any, index: number) => {
+            let status: PickupLocation['status'] = 'unavailable';
+            if (index < 2) status = 'active';
+            else if (index < 4) status = 'busy';
+            return { ...loc, status };
+          });
+          setPickupLocations(patternedLocations);
         }
         // Merge API offers with local constants (prefer API if same ID, or just append)
         // Here we just set fetched offers, BUT if fetched is empty or fails, we kept the initial state.

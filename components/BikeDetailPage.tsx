@@ -271,10 +271,37 @@ const BikeDetailPage: React.FC<BikeDetailPageProps> = ({ bike, allBikes, searchP
                         <div className="bg-accent p-6 rounded-xl">
                             <h3 className="text-lg font-heading font-extrabold uppercase tracking-widest text-primary flex items-center gap-2"><CogIcon className="w-6 h-6 text-primary" />Specifications</h3>
                             <ul className="mt-4 space-y-2 text-gray-700">
-                                <li className="flex justify-between"><span>Engine:</span><span className="font-semibold">{bike.specs.cc}</span></li>
-                                <li className="flex justify-between"><span>Transmission:</span><span className="font-semibold">{bike.specs.transmission}</span></li>
-                                <li className="flex justify-between"><span>Type:</span><span className="font-semibold">{bike.type}</span></li>
-                                <li className="flex justify-between"><span>Fuel/Charge:</span><span className="font-semibold">{bike.type === 'Electric' ? 'Electric' : 'Petrol'}</span></li>
+                                <li className="flex justify-between items-center bg-white p-3 rounded-xl border border-gray-100 shadow-sm transition-all hover:border-primary/20">
+                                    <span className="text-gray-500 font-bold text-xs uppercase tracking-wider">Engine/Power</span>
+                                    <span className={`flex items-center gap-1.5 px-3 py-1 text-[10px] font-black uppercase tracking-widest rounded-lg border shadow-sm ${bike.specs.cc === 'Unlimited km'
+                                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                            : 'bg-slate-50 text-slate-600 border-slate-200'
+                                        }`}>
+                                        {bike.specs.cc === 'Unlimited km' && <span className="text-emerald-500">⚡</span>}
+                                        {bike.specs.cc}
+                                    </span>
+                                </li>
+                                <li className="flex justify-between items-center bg-white p-3 rounded-xl border border-gray-100 shadow-sm transition-all hover:border-primary/20">
+                                    <span className="text-gray-500 font-bold text-xs uppercase tracking-wider">Transmission</span>
+                                    <span className="px-3 py-1 bg-blue-50 text-blue-700 text-[10px] font-black uppercase tracking-widest rounded-lg border border-blue-100 shadow-sm">
+                                        {bike.specs.transmission}
+                                    </span>
+                                </li>
+                                <li className="flex justify-between items-center bg-white p-3 rounded-xl border border-gray-100 shadow-sm transition-all hover:border-primary/20">
+                                    <span className="text-gray-500 font-bold text-xs uppercase tracking-wider">Category Type</span>
+                                    <span className="px-3 py-1 bg-amber-50 text-amber-700 text-[10px] font-black uppercase tracking-widest rounded-lg border border-amber-200 shadow-sm">
+                                        {bike.type}
+                                    </span>
+                                </li>
+                                <li className="flex justify-between items-center bg-white p-3 rounded-xl border border-gray-100 shadow-sm transition-all hover:border-primary/20">
+                                    <span className="text-gray-500 font-bold text-xs uppercase tracking-wider">Fuel System</span>
+                                    <span className={`px-3 py-1 text-[10px] font-black uppercase tracking-widest rounded-lg border shadow-sm ${bike.type === 'Electric'
+                                            ? 'bg-cyan-50 text-cyan-700 border-cyan-200'
+                                            : 'bg-orange-50 text-orange-700 border-orange-200'
+                                        }`}>
+                                        {bike.type === 'Electric' ? 'Electric' : 'Petrol'}
+                                    </span>
+                                </li>
                             </ul>
                         </div>
                         <div className="bg-accent p-6 rounded-xl">
