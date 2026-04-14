@@ -450,6 +450,20 @@ export const initialAdminUsers: AdminUser[] = [
     passwordHash: 'editor123',
     role: adminRoles.contentEditor,
   },
+  {
+    id: 'u_gm',
+    name: 'General Manager',
+    email: 'general@roadrobos.com',
+    passwordHash: 'Roadrobos@1610',
+    role: adminRoles.generalManager,
+  },
+  {
+    id: 'u_sm',
+    name: 'Service Manager',
+    email: 'service@roadrobos.com',
+    passwordHash: 'Roadrobos@1610',
+    role: adminRoles.serviceManager,
+  },
 ];
 
 export const initialEmployees: Employee[] = [

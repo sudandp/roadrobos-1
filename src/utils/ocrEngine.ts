@@ -16,8 +16,8 @@ const initPdfWorker = async () => {
 };
 
 // Initialize Gemini AI
-const GEMINI_API_KEY = (process.env as any).GEMINI_API_KEY;
-const API_KEY = (process.env as any).API_KEY;
+const GEMINI_API_KEY = (import.meta as any).env?.VITE_GEMINI_API_KEY || (process.env as any).GEMINI_API_KEY;
+const API_KEY = (import.meta as any).env?.VITE_API_KEY || (process.env as any).API_KEY;
 const apiKey = GEMINI_API_KEY || API_KEY || '';
 
 const genAI = new GoogleGenerativeAI(apiKey);

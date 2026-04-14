@@ -8,6 +8,7 @@ import api from '../src/api';
 import ReportsPanel from './ReportsPanel';
 import TransactionManagementPanel from './TransactionManagementPanel';
 import BookingManagementPanel from './BookingManagementPanel';
+import RevenueTicker from './RevenueTicker';
 
 interface AdminDashboardProps {
     user: AdminUser;
@@ -178,7 +179,13 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
     );
 
     return (
-        <div className="flex min-h-screen bg-accent">
+        <div className="flex min-h-screen bg-accent relative overflow-hidden">
+            {/* Ambient Background Elements */}
+            <div className="fixed inset-0 pointer-events-none -z-10 overflow-hidden">
+                <div className="absolute top-[-15%] right-[-10%] w-[60%] h-[60%] bg-primary/5 rounded-full blur-[160px]" />
+                <div className="absolute bottom-[5%] left-[-5%] w-[45%] h-[45%] bg-primary-light/5 rounded-full blur-[140px]" />
+            </div>
+
             {/* Sidebar (Desktop) */}
             <aside className="hidden lg:flex w-64 bg-primary text-white flex-col shadow-xl">
                 <SidebarContent />
@@ -233,10 +240,10 @@ const DashboardHomePanel: React.FC<{
     // Calculate stats
     const stats = {
         totalRevenue: transactions
-            .filter(t => t.status === 'Paid')
+            .filter(t => t.status?.toLowerCase() === 'paid' || t.status?.toLowerCase() === 'completed')
             .reduce((sum, t) => sum + t.amount, 0),
         totalBookings: transactions.length,
-        bikeCount: bikes.length,
+        bikeCount: bikeUnits.length,
         fleetUtilization: bikeUnits.length > 0
             ? Math.round((bikeUnits.filter(u => u.status === 'Rented').length / bikeUnits.length) * 100)
             : 0,
@@ -248,9 +255,11 @@ const DashboardHomePanel: React.FC<{
     return (
         <div className="animate-fade-in space-y-8">
             <div>
-                <h1 className="text-3xl font-bold text-text-body italic tracking-tight">Welcome back, {user.name}!</h1>
-                <p className="text-gray-500 font-medium mt-1">Here's a quick overview of your business.</p>
+                <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm leading-none mb-1">Welcome back, {user.name}!</h1>
+                <p className="text-gray-500 font-bold text-xs uppercase tracking-[0.2em] mt-1">Here's a quick overview of your business.</p>
             </div>
+
+            <RevenueTicker transactions={transactions} />
 
             {/* Main Stats Row */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -259,24 +268,32 @@ const DashboardHomePanel: React.FC<{
                     value={`₹${stats.totalRevenue.toLocaleString()}`}
                     color="green"
                     icon={CreditCardIcon}
+                    sublabel="Verified Payments"
+                    onClick={() => setActivePanel('reports')}
                 />
                 <GradientStatCard
                     label="Total Bookings"
                     value={stats.totalBookings}
                     color="blue"
                     icon={ClipboardListIcon}
+                    sublabel="All platforms"
+                    onClick={() => setActivePanel('bookings')}
                 />
                 <GradientStatCard
-                    label="Bikes in Fleet"
+                    label="Active Fleet Units"
                     value={stats.bikeCount}
                     color="purple"
                     icon={ViewGridIcon}
+                    sublabel="Deployed Assets"
+                    onClick={() => setActivePanel('fleet')}
                 />
                 <GradientStatCard
                     label="Fleet Utilization"
                     value={`${stats.fleetUtilization}%`}
                     color="orange"
                     icon={ChartBarIcon}
+                    sublabel="Current deployment"
+                    onClick={() => setActivePanel('reports')}
                 />
             </div>
 
@@ -306,24 +323,32 @@ const DashboardHomePanel: React.FC<{
             </div>
 
             {/* Quick Actions */}
-            <Card className="p-8 border-none shadow-xl rounded-[32px] bg-white relative overflow-hidden group">
+            <Card className="p-8 border border-input/30 bg-white shadow-card rounded-[32px] relative overflow-hidden group">
                 <div className="absolute top-0 right-0 p-8 opacity-5 group-hover:scale-110 transition-transform duration-700">
                     <CogIcon className="w-32 h-32" />
                 </div>
                 <div className="relative z-10">
-                    <h2 className="text-2xl font-black text-text-body tracking-tight uppercase italic mb-6">Quick Actions</h2>
+                    <div className="flex items-center justify-between mb-8">
+                        <div>
+                            <h2 className="text-2xl font-black text-text-body tracking-tight uppercase italic leading-none">Strategic Operations</h2>
+                            <p className="text-gray-500 text-xs mt-1 font-bold uppercase tracking-widest">Rapid Command Center</p>
+                        </div>
+                        <span className="px-3 py-1 bg-primary/10 text-primary text-[10px] font-bold uppercase tracking-widest rounded-md">Pro Console</span>
+                    </div>
                     <div className="flex flex-wrap gap-4">
                         <button
                             onClick={() => setActivePanel('reports')}
-                            className="bg-primary text-white font-black py-4 px-8 rounded-2xl hover:bg-black transition-all flex items-center gap-3 shadow-lg shadow-primary/20 active:scale-95 text-xs uppercase tracking-widest"
+                            className="bg-primary text-white font-black py-4 px-8 rounded-2xl hover:bg-black transition-all flex items-center gap-3 shadow-lg shadow-primary/20 active:scale-95 text-xs uppercase tracking-widest group/btn"
                         >
-                            <ChartBarIcon className="w-5 h-5" /> View Intel Reports
+                            <ChartBarIcon className="w-5 h-5 group-hover/btn:rotate-12 transition-transform" /> 
+                            <span>View Intel Reports</span>
                         </button>
                         <button
                             onClick={() => setActivePanel('fleet')}
-                            className="bg-secondary text-white font-black py-4 px-8 rounded-2xl hover:bg-secondary-light transition-all flex items-center gap-3 shadow-lg shadow-secondary/20 active:scale-95 text-xs uppercase tracking-widest"
+                            className="bg-secondary text-white font-black py-4 px-8 rounded-2xl hover:bg-secondary-light transition-all flex items-center gap-3 shadow-lg shadow-secondary/20 active:scale-95 text-xs uppercase tracking-widest group/btn"
                         >
-                            <PlusIcon className="w-5 h-5" /> Expand Catalog
+                            <PlusIcon className="w-5 h-5 group-hover/btn:scale-125 transition-transform" /> 
+                            <span>Expand Inventory</span>
                         </button>
                     </div>
                 </div>
@@ -486,7 +511,7 @@ const BikeManagementPanel: React.FC<{ fleet: Bike[]; setFleet: React.Dispatch<Re
         <div>
             <div className="flex justify-between items-center mb-6">
                 <div>
-                    <h1 className="text-3xl font-bold">Model Catalog</h1>
+                    <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Vehicle Catalog</h1>
                     <p className="text-gray-600 mt-1">Define bike variants and master data.</p>
                 </div>
                 <button
@@ -709,9 +734,13 @@ const LocationManagementPanel: React.FC<{ locations: PickupLocation[]; setLocati
                 setLocations(prev => [...prev, location]);
             }
             setIsModalOpen(false);
-        } catch (error) {
+        } catch (error: any) {
             console.error('Failed to save location', error);
-            alert('Failed to save location');
+            if (error?.message?.includes('unique constraint') || error?.status === 409) {
+                alert('This location name already exists. Please use a unique name.');
+            } else {
+                alert('Failed to save location. Please try again.');
+            }
         }
     };
 
@@ -719,7 +748,7 @@ const LocationManagementPanel: React.FC<{ locations: PickupLocation[]; setLocati
         <div className="animate-fade-in">
             <div className="flex justify-between items-end mb-8">
                 <div>
-                    <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Network Hubs</h1>
+                    <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Pickup Hubs</h1>
                     <p className="text-gray-500 mt-2 text-sm font-medium">Coordinate logistics nodes and fleet distribution.</p>
                 </div>
                 <button
@@ -867,7 +896,7 @@ const OfferManagementPanel: React.FC<{ offers: Offer[]; setOffers: React.Dispatc
         <div>
             <div className="flex justify-between items-center mb-6">
                 <div>
-                    <h1 className="text-3xl font-bold">Offers & Coupons</h1>
+                    <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Promos & Deals</h1>
                     <p className="text-gray-600 mt-1">Create and manage discounts.</p>
                 </div>
                 <button onClick={handleAdd} className="bg-secondary text-white font-semibold py-2 px-4 rounded-lg flex items-center gap-2">
@@ -959,7 +988,7 @@ const EnquiryManagementPanel: React.FC<{ enquiries: Enquiry[]; setEnquiries: Rea
         <div className="animate-in fade-in duration-500 max-w-full">
             <div className="flex justify-between items-center mb-10">
                 <div>
-                    <h1 className="text-3xl font-black text-text-body tracking-tight uppercase italic leading-none mb-2">Comms Center</h1>
+                    <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Customer Messages</h1>
                     <p className="text-gray-500 font-medium text-sm">Customer incoming enquries and outreach tracking.</p>
                 </div>
             </div>
@@ -1117,7 +1146,7 @@ const ReviewManagementPanel: React.FC<{ reviews: Review[]; setReviews: React.Dis
 
     return (
         <div>
-            <h1 className="text-3xl font-bold">Review Management</h1>
+            <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Customer Reviews</h1>
             <p className="text-gray-600 mt-1">Approve, reject, or delete customer feedback.</p>
 
             {/* Mobile Card View */}
@@ -1234,7 +1263,7 @@ const ContentManagementPanel: React.FC<{ siteContent: SiteContent, setSiteConten
     return (
         <div className="animate-fade-in max-w-4xl">
             <div className="mb-8">
-                <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Site Content</h1>
+                <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Website Content</h1>
                 <p className="text-gray-500 mt-2 text-sm leading-relaxed max-w-2xl">
                     Manage the text content displayed across your website. Changes made here will be reflected instantly on the public-facing pages.
                 </p>
@@ -1430,7 +1459,7 @@ const UserManagementPanel: React.FC<{ adminUsers: AdminUser[]; setAdminUsers: Re
         <div>
             <div className="flex justify-between items-center mb-6">
                 <div>
-                    <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Users & Roles</h1>
+                    <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Staff Access</h1>
                     <p className="text-gray-600 mt-1">Manage administrators and their permissions.</p>
                 </div>
                 <button onClick={handleAdd} className="bg-secondary text-white font-semibold py-2 px-4 rounded-lg flex items-center gap-2"><PlusIcon className="w-5 h-5" /> Add New User</button>
@@ -1607,7 +1636,7 @@ const EmployeesPanel: React.FC<{ employees: Employee[]; setEmployees: React.Disp
         <div>
             <div className="flex justify-between items-center mb-6">
                 <div>
-                    <h1 className="text-3xl font-bold">Employee Management</h1>
+                    <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Team Directory</h1>
                     <p className="text-gray-600 mt-1">Add, edit, and manage employee profiles and access levels.</p>
                 </div>
                 <button onClick={handleAdd} className="bg-secondary text-white font-semibold py-2 px-4 rounded-lg flex items-center gap-2"><PlusIcon className="w-5 h-5" /> Add Employee</button>
@@ -1722,7 +1751,7 @@ const ApplicationsPanel: React.FC<{ applications: Application[], setApplications
 
     return (
         <div>
-            <h1 className="text-3xl font-bold">Job Applications</h1>
+            <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Job Applications</h1>
             <p className="text-gray-600 mt-1">Review and manage candidate applications.</p>
 
             <div className="mt-8">

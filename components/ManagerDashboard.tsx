@@ -176,22 +176,16 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = (props) => {
             alert(`Deployment failed: ${error.message}`);
         }
     };
-
     const handleDeleteBike = async (bikeId: number) => {
         if (window.confirm('Are you sure you want to decommission this model and all its local stock records?')) {
             try {
-                // Find associated units before deletion to clean up
                 const associatedUnits = props.bikeUnits.filter(u => Number(u.bike_id) === Number(bikeId));
-
-                // Persistent deletion via API (mock or Supabase)
                 await api.admin.deleteBike(bikeId);
 
-                // Delete associated units
                 for (const unit of associatedUnits) {
                     await api.admin.deleteBikeUnit(unit.id);
                 }
 
-                // Update UI state
                 props.setBikes(prev => prev.filter(b => b.id !== bikeId));
                 props.setBikeUnits(prev => prev.filter(u => Number(u.bike_id) !== Number(bikeId)));
             } catch (error) {
@@ -201,12 +195,23 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = (props) => {
         }
     };
 
+    const handleClearAllUnits = async () => {
+        try {
+            await api.admin.deleteAllBikeUnits();
+            props.setBikeUnits([]);
+            alert('All vehicles have been removed from the assembly fleet.');
+        } catch (error) {
+            console.error('Failed to clear assembly fleet:', error);
+            alert('Failed to clear assembly fleet.');
+        }
+    };
+
     const renderPanel = () => {
         switch (activePanel) {
             case 'bookings': return <BookingManagementPanel initialFilter={bookingsFilter} initialPaymentFilter={bookingsPaymentFilter} />;
             case 'transactions': return <TransactionManagementPanel transactions={transactions} setTransactions={setTransactions} />;
             case 'fleet': return <RoadRobosInventoryManager user={user} bikes={bikes} setBikes={props.setBikes} bikeUnits={props.bikeUnits} setBikeUnits={props.setBikeUnits} onLogout={onLogout} onBackToDashboard={() => setActivePanel('dashboard')} />;
-            case 'stock': return <BikeFactoryManager bikes={bikes} bikeUnits={props.bikeUnits} onDeploy={handleDeployBikes} onDelete={handleDeleteBike} />;
+            case 'stock': return <BikeFactoryManager bikes={bikes} bikeUnits={props.bikeUnits} onDeploy={handleDeployBikes} onDelete={handleDeleteBike} onClearAll={handleClearAllUnits} />;
             case 'dashboard':
             default:
                 return (

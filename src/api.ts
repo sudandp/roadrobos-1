@@ -889,6 +889,15 @@ export const adminAPI = {
         return true;
     },
 
+    deleteAllBikeUnits: async () => {
+        const { error } = await supabase
+            .from('bike_units')
+            .delete()
+            .neq('id', '00000000-0000-0000-0000-000000000000'); // Delete all by matching non-null dummy UUID
+        if (error) throw error;
+        return true;
+    },
+
     createApplication: async (data: any) => {
         // Use Edge Function to bypass RLS
         const requestData = {

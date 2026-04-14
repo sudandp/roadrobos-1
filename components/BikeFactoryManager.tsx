@@ -37,6 +37,7 @@ interface BikeFactoryProps {
     bikeUnits: BikeUnit[];
     onDeploy: (modelId: number, rrsId: string, regNum: string, color: string) => void;
     onDelete?: (bikeId: number) => void;
+    onClearAll?: () => void;
 }
 
 const COLOR_CONFIGS: Record<string, { label: string; hex: string; bg: string; glow: string }> = {
@@ -49,7 +50,7 @@ const COLOR_CONFIGS: Record<string, { label: string; hex: string; bg: string; gl
 
 const BASE_CHASSIS_NUM = 1234;
 
-const BikeFactoryManager: React.FC<BikeFactoryProps> = ({ bikes, bikeUnits, onDeploy, onDelete }) => {
+const BikeFactoryManager: React.FC<BikeFactoryProps> = ({ bikes, bikeUnits, onDeploy, onDelete, onClearAll }) => {
     // Filter base bikes (those that are not units)
     const baseBikes = useMemo(() => bikes.filter(b => !b.name.includes(' - RRS')), [bikes]);
     const inventoryUnits = useMemo(() => bikeUnits, [bikeUnits]);
@@ -363,6 +364,20 @@ const BikeFactoryManager: React.FC<BikeFactoryProps> = ({ bikes, bikeUnits, onDe
                         <h2 className="text-xl font-black text-[#0A2540] tracking-tight uppercase">Master Registry</h2>
                         <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mt-1">Full database of physical stock</p>
                     </div>
+
+                    {onClearAll && inventoryUnits.length > 0 && (
+                        <button
+                            onClick={() => {
+                                if (window.confirm('Are you ABSOLUTELY sure? This will remove ALL vehicles from the physical inventory registry. This action cannot be undone.')) {
+                                    onClearAll();
+                                }
+                            }}
+                            className="flex items-center gap-2 px-4 py-2 bg-red-50 text-red-600 hover:bg-red-600 hover:text-white rounded-xl border border-red-100 transition-all text-[10px] font-black uppercase tracking-widest shadow-sm"
+                        >
+                            <TrashIcon className="w-4 h-4" />
+                            <span>Remove All Units</span>
+                        </button>
+                    )}
                 </div>
 
                 <div className="overflow-x-auto">

@@ -12,11 +12,11 @@ const RevenueTicker: React.FC<{ transactions: Transaction[] }> = ({ transactions
 
     // ── Split today's vs all-time ──
     const { todayRevenue, todayPaid, todayPending, recentSales, totalAllTime } = useMemo(() => {
-        let todayRevenue = 0;
-        let todayPaid = 0;
-        let todayPending = 0;
-        let totalAllTime = 0;
-        const recentSales: Transaction[] = [];
+        let todayVal = 0;
+        let paidToday = 0;
+        let pendingToday = 0;
+        let allTimeVal = 0;
+        const recent: Transaction[] = [];
 
         // Sort by date desc
         const sorted = [...transactions].sort(
@@ -24,24 +24,34 @@ const RevenueTicker: React.FC<{ transactions: Transaction[] }> = ({ transactions
         );
 
         for (const t of transactions) {
-            const tDate = t.date?.substring(0, 10); // 'YYYY-MM-DD'
-            if (tDate === todayStr) {
-                if (t.status === 'Paid') {
-                    todayRevenue += t.amount;
-                    todayPaid++;
-                } else if (t.status === 'Pending') {
-                    todayPending++;
+            if (!t.date) continue;
+            
+            // Normalize transaction date to IST YYYY-MM-DD
+            const tDateObj = new Date(t.date);
+            const tDateIST = tDateObj.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+            
+            const isToday = tDateIST === todayStr;
+            const isPaid = t.status?.toLowerCase() === 'paid' || t.status?.toLowerCase() === 'completed';
+            const isPending = t.status?.toLowerCase() === 'pending';
+
+            if (isToday) {
+                if (isPaid) {
+                    todayVal += t.amount;
+                    paidToday++;
+                } else if (isPending) {
+                    pendingToday++;
                 }
             }
-            if (t.status === 'Paid') totalAllTime += t.amount;
+            if (isPaid) allTimeVal += t.amount;
         }
 
         // Last 3 paid transactions (any day) for pulse feed
         for (const t of sorted) {
-            if (t.status === 'Paid' && recentSales.length < 3) recentSales.push(t);
+            const isPaid = t.status?.toLowerCase() === 'paid' || t.status?.toLowerCase() === 'completed';
+            if (isPaid && recent.length < 3) recent.push(t);
         }
 
-        return { todayRevenue, todayPaid, todayPending, recentSales, totalAllTime };
+        return { todayRevenue: todayVal, todayPaid: paidToday, todayPending: pendingToday, recentSales: recent, totalAllTime: allTimeVal };
     }, [transactions, todayStr]);
 
     const pct = Math.min(100, (todayRevenue / DAILY_TARGET) * 100);

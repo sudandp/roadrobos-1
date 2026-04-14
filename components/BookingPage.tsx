@@ -221,7 +221,6 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
       userName: data.userName || prev.userName,
       aadhaarNumber: data.documentType === 'Aadhaar' ? (data.idNumber || prev.aadhaarNumber) : prev.aadhaarNumber,
       panNumber: data.documentType === 'PAN' ? (data.idNumber || prev.panNumber) : prev.panNumber,
-      localAddress: data.address || prev.localAddress,
       permanentAddress: data.address || prev.permanentAddress,
     }));
 
@@ -298,7 +297,7 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
     }
     if (!panCardFile) newErrors.panCardDocument = 'PAN card document is required.';
     if (!riderInfo.vehicleIdNumber) newErrors.vehicleIdNumber = 'Vehicle ID number is required.';
-    if (!drivingLicenceFile) newErrors.document = 'Please upload your driving licence.';
+    if (riderInfo.vehicleType !== 'Electric' && !drivingLicenceFile) newErrors.document = 'Please upload your driving licence.';
     if (!termsAccepted) newErrors.terms = 'You must accept the terms and conditions.';
     if (!documentsAcknowledged) newErrors.documents = 'You must acknowledge the document submission requirement.';
 
@@ -1140,24 +1139,26 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
                 </div>
               </div>
 
-              {/* Driving License Upload */}
-              <div className="mb-6">
-                <label htmlFor="document" className="block text-sm font-medium text-gray-700">Upload Driving Licence (PDF/JPG) *</label>
-                <div className={`mt-1 flex justify-center px-6 pt-5 pb-6 border-2 ${errors.document ? 'border-red-500' : 'border-gray-300'} border-dashed rounded-md`}>
-                  <div className="space-y-1 text-center">
-                    <DocumentTextIcon className="mx-auto h-12 w-12 text-gray-400" />
-                    <div className="flex text-sm text-gray-600">
-                      <label htmlFor="file-upload" className="relative cursor-pointer bg-white rounded-md font-medium text-primary hover:text-secondary focus-within:outline-none">
-                        <span>{drivingLicenceFile ? drivingLicenceFile.name : 'Upload a file'}</span>
-                        <input id="file-upload" name="file-upload" type="file" className="sr-only" onChange={e => setDrivingLicenceFile(e.target.files ? e.target.files[0] : null)} />
-                      </label>
-                      <p className="pl-1">{!drivingLicenceFile && 'or drag and drop'}</p>
+              {/* Driving License Upload - Hidden for Electric Vehicles */}
+              {riderInfo.vehicleType !== 'Electric' && (
+                <div className="mb-6">
+                  <label htmlFor="document" className="block text-sm font-medium text-gray-700">Upload Driving Licence (PDF/JPG) *</label>
+                  <div className={`mt-1 flex justify-center px-6 pt-5 pb-6 border-2 ${errors.document ? 'border-red-500' : 'border-gray-300'} border-dashed rounded-md`}>
+                    <div className="space-y-1 text-center">
+                      <DocumentTextIcon className="mx-auto h-12 w-12 text-gray-400" />
+                      <div className="flex text-sm text-gray-600">
+                        <label htmlFor="file-upload" className="relative cursor-pointer bg-white rounded-md font-medium text-primary hover:text-secondary focus-within:outline-none">
+                          <span>{drivingLicenceFile ? drivingLicenceFile.name : 'Upload a file'}</span>
+                          <input id="file-upload" name="file-upload" type="file" className="sr-only" onChange={e => setDrivingLicenceFile(e.target.files ? e.target.files[0] : null)} />
+                        </label>
+                        <p className="pl-1">{!drivingLicenceFile && 'or drag and drop'}</p>
+                      </div>
+                      <p className="text-xs text-gray-500">PNG, JPG, PDF up to 10MB</p>
                     </div>
-                    <p className="text-xs text-gray-500">PNG, JPG, PDF up to 10MB</p>
                   </div>
+                  {errors.document && <p className="text-red-500 text-xs mt-1">{errors.document}</p>}
                 </div>
-                {errors.document && <p className="text-red-500 text-xs mt-1">{errors.document}</p>}
-              </div>
+              )}
               {/* Document Submission Acknowledgment */}
               <div className="flex items-start mb-6">
                 <div className="flex items-center h-5">
