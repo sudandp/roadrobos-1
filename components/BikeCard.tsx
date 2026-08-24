@@ -137,12 +137,17 @@ const BikeCard: React.FC<BikeCardProps> = ({ bike, onSelectBike }) => {
             {/* Action CTA Button */}
             <div className="p-6 pt-5">
                 <button
-                    onClick={() => onSelectBike(bike)}
+                    onClick={() => { if (bike.type === 'Electric') onSelectBike(bike); }}
+                    disabled={bike.type !== 'Electric'}
                     aria-label={`View details for ${bike.name}`}
-                    className="w-full bg-[#084C3E] hover:bg-[#05362B] text-white font-bold text-xs py-3.5 px-4 rounded-xl shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/30 transition-all flex items-center justify-center gap-2 group/btn active:scale-[0.99]"
+                    className={`w-full font-bold text-xs py-3.5 px-4 rounded-xl transition-all flex items-center justify-center gap-2 group/btn active:scale-[0.99] ${
+                        bike.type === 'Electric'
+                            ? 'bg-[#084C3E] hover:bg-[#05362B] text-white shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/30'
+                            : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                    }`}
                 >
-                    <span>View Details & Book</span>
-                    <span className="group-hover/btn:translate-x-1 transition-transform">→</span>
+                    <span>{bike.type === 'Electric' ? 'View Details & Book' : 'Coming Soon'}</span>
+                    {bike.type === 'Electric' && <span className="group-hover/btn:translate-x-1 transition-transform">→</span>}
                 </button>
             </div>
 

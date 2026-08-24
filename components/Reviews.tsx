@@ -9,6 +9,10 @@ import mindmeshLogo from '../src/assets/logos/mindmeshlogo.png';
 import zelioLogo from '../src/assets/logos/zeliologo.png';
 import flowattLogo from '../src/assets/logos/flowattlogo.webp';
 import razorpayLogo from '../src/assets/logos/razorpaylogo.png';
+import zomatoLogoLocal from '../src/assets/logos/zomato.png';
+import swiggyLogoLocal from '../src/assets/logos/swiggy.png';
+
+// Removed inline SVGs to restore original GitHub logos
 
 interface ReviewsProps {
   reviews: Review[];
@@ -155,18 +159,24 @@ const Reviews: React.FC<ReviewsProps> = ({ reviews }) => {
                     <img src={ampupLogo} alt="AmpUp Logo" className="h-12 object-contain hover:scale-105 transition-transform duration-200" />
                   </div>
 
-                  <div className="grid grid-cols-4 gap-3.5 w-full">
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-3 w-full items-center">
                     <div className="p-2.5 rounded-xl bg-[#F8FAFC] border border-[#EAEFF4] flex items-center justify-center hover:bg-white transition-colors">
-                      <img src={mindmeshLogo} alt="Mindmesh" className="h-7 object-contain" />
+                      <img src={mindmeshLogo} alt="Mindmesh" className="h-6 object-contain" />
                     </div>
                     <div className="p-2.5 rounded-xl bg-[#F8FAFC] border border-[#EAEFF4] flex items-center justify-center hover:bg-white transition-colors">
                       <img src={zelioLogo} alt="Zeelio" className="h-6 object-contain" />
                     </div>
                     <div className="p-2.5 rounded-xl bg-[#F8FAFC] border border-[#EAEFF4] flex items-center justify-center hover:bg-white transition-colors">
-                      <img src={flowattLogo} alt="Flowatt" className="h-6 object-contain invert" />
+                      <img src={flowattLogo} alt="Flowatt" className="h-5 object-contain invert" />
                     </div>
                     <div className="p-2.5 rounded-xl bg-[#F8FAFC] border border-[#EAEFF4] flex items-center justify-center hover:bg-white transition-colors">
                       <img src={razorpayLogo} alt="Razorpay" className="h-5 object-contain" />
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-[#F8FAFC] border border-[#EAEFF4] flex items-center justify-center hover:bg-white transition-colors">
+                      <img src={swiggyLogoLocal} alt="Swiggy" className="h-5 object-contain" />
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-[#F8FAFC] border border-[#EAEFF4] flex items-center justify-center hover:bg-white transition-colors">
+                      <img src={zomatoLogoLocal} alt="Zomato" className="h-5 object-contain" />
                     </div>
                   </div>
                 </div>
@@ -218,4 +228,4 @@ const Reviews: React.FC<ReviewsProps> = ({ reviews }) => {
   );
 };
 
-export default Reviews;
+export default React.memo(Reviews);

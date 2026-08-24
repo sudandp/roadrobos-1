@@ -24,7 +24,6 @@ const Footer: React.FC<FooterProps> = ({
     onGoToCancellationPolicy, onGoToContact, onGoToPress, onGoToCareers, onGoToFleet, 
     onGoToLogin, onGoToManagerLogin, contactEmail, contactPhone 
 }) => {
-
     const handleLink = (e: React.MouseEvent<HTMLAnchorElement>, callback?: () => void) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
             return;
@@ -125,4 +124,4 @@ const Footer: React.FC<FooterProps> = ({
     );
 };
 
-export default Footer;
+export default React.memo(Footer);

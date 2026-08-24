@@ -19,7 +19,8 @@ const Locations: React.FC<LocationsProps> = ({ pickupLocations }) => {
     const [selectedHub, setSelectedHub] = useState<string | null>(null);
 
     const filteredLocations = pickupLocations.filter(loc => {
-        if (activeFilter === 'Live') return loc.status === 'Live';
+        const isLive = loc.status === 'Live' || loc.status === 'active';
+        if (activeFilter === 'Live') return isLive;
         if (activeFilter === 'EV') return hubDetails[loc.name]?.hasEvSwap;
         return true;
     });
@@ -89,7 +90,8 @@ const Locations: React.FC<LocationsProps> = ({ pickupLocations }) => {
                             hasEvSwap: true,
                             metroDistance: '5 mins from nearest metro'
                         };
-                        const isLive = location.status === 'Live';
+                        const isLive = location.status === 'Live' || location.status === 'active';
+                        const displayStatus = location.status === 'active' ? 'Live' : location.status === 'busy' ? 'Upcoming' : location.status === 'unavailable' ? 'Under Construction' : location.status;
 
                         return (
                             <div
@@ -119,7 +121,7 @@ const Locations: React.FC<LocationsProps> = ({ pickupLocations }) => {
                                                 : 'bg-amber-50 text-amber-700 border border-amber-200'
                                         }`}>
                                             <span className={`w-1.5 h-1.5 rounded-full ${isLive ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`}></span>
-                                            <span>{location.status}</span>
+                                            <span>{displayStatus}</span>
                                         </span>
                                     </div>
 
@@ -139,7 +141,7 @@ const Locations: React.FC<LocationsProps> = ({ pickupLocations }) => {
                                             <span>{meta.metroDistance}</span>
                                         </div>
                                         {meta.hasEvSwap && (
-                                            <div className="flex items-center gap-1.5 text-cyan-800 bg-cyan-50/80 px-2.5 py-1 rounded-lg">
+                                             <div className="flex items-center gap-1.5 text-cyan-800 bg-cyan-50/80 px-2.5 py-1 rounded-lg">
                                                 <span>⚡</span>
                                                 <span>Smart EV Battery Swapping Available</span>
                                             </div>
@@ -184,8 +186,9 @@ const Locations: React.FC<LocationsProps> = ({ pickupLocations }) => {
                 </div>
 
             </div>
+
         </section>
     );
 };
 
-export default Locations;
+export default React.memo(Locations);

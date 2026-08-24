@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { MenuIcon, XIcon, ChevronDownIcon, LocationMarkerIcon, LogoutIcon } from './icons/Icons';
-import CitySelectorDialog from './CitySelectorDialog';
+import { MenuIcon, XIcon, ChevronDownIcon, LocationMarkerIcon, LogoutIcon, SearchIcon, ShieldCheckIcon } from './icons/Icons';
 import { cities } from '../constants';
 import { type City } from '../types';
 
@@ -17,17 +16,20 @@ interface HeaderProps {
     onGoToHowItWorks?: () => void;
     onGoToContact?: () => void;
     onGoToLogin?: () => void;
+    onGoToManagerLogin?: () => void;
+    onGoToPortalAccess?: () => void;
     onGoToFleet?: () => void;
     isAdminLoggedIn?: boolean;
     onLogout?: () => void;
 }
 
-const Header: React.FC<HeaderProps> = ({ 
-    selectedCity, onCityChange, currentView, onGoHome, onBookNowRedirect, onShowAndScrollToSearchForm, onGoToTariff, onGoToOffers, onGoToPartner, 
-    onGoToHowItWorks, onGoToContact, onGoToLogin, onGoToFleet, isAdminLoggedIn, onLogout 
+const Header: React.FC<HeaderProps> = ({
+    selectedCity, onCityChange, currentView, onGoHome, onBookNowRedirect, onShowAndScrollToSearchForm, onGoToTariff, onGoToOffers, onGoToPartner,
+    onGoToHowItWorks, onGoToContact, onGoToLogin, onGoToManagerLogin, onGoToPortalAccess, onGoToFleet, isAdminLoggedIn, onLogout
 }) => {
     const [isMenuOpen, setIsMenuOpen] = useState(false);
-    const [isCitySelectorOpen, setIsCitySelectorOpen] = useState(false);
+    const [isCityDropdownOpen, setIsCityDropdownOpen] = useState(false);
+    const [citySearch, setCitySearch] = useState('');
     const [isScrolled, setIsScrolled] = useState(false);
     const isHomePage = currentView === 'home';
 
@@ -44,17 +46,23 @@ const Header: React.FC<HeaderProps> = ({
         const handleEscape = (e: KeyboardEvent) => {
             if (e.key === 'Escape') {
                 setIsMenuOpen(false);
+                setIsCityDropdownOpen(false);
             }
         };
-        if (isMenuOpen) {
-            document.body.style.overflow = 'hidden';
+        const handleClickOutside = (e: MouseEvent) => {
+            if (isCityDropdownOpen && !(e.target as Element).closest('.city-dropdown-container')) {
+                setIsCityDropdownOpen(false);
+            }
+        };
+        if (isMenuOpen || isCityDropdownOpen) {
             document.addEventListener('keydown', handleEscape);
         }
+        document.addEventListener('mousedown', handleClickOutside);
         return () => {
-            document.body.style.overflow = 'auto';
             document.removeEventListener('keydown', handleEscape);
+            document.removeEventListener('mousedown', handleClickOutside);
         };
-    }, [isMenuOpen]);
+    }, [isMenuOpen, isCityDropdownOpen]);
 
     const desktopNavLinks = [
         { name: 'How It Works', action: onGoToHowItWorks, viewId: 'howItWorks', href: '/how-it-works' },
@@ -64,7 +72,7 @@ const Header: React.FC<HeaderProps> = ({
         { name: 'Become a Partner', action: onGoToPartner, viewId: 'partner', href: '/become-a-partner' },
         { name: 'Contact', action: onGoToContact, viewId: 'contact', href: '/contact' },
     ];
-    
+
     const mobileNavLinks = [
         { 
             name: 'Home', 
@@ -165,12 +173,17 @@ const Header: React.FC<HeaderProps> = ({
             )
         },
     ];
-    
+
     const handleSelectCity = (city: City) => {
         onCityChange(city.name);
-        setIsCitySelectorOpen(false);
+        setIsCityDropdownOpen(false);
+        setCitySearch('');
     };
-    
+
+    const filteredCities = cities.filter(c =>
+        c.name.toLowerCase().includes(citySearch.toLowerCase())
+    );
+
     const handleNavLinkClick = (e: React.MouseEvent, action?: () => void, isMobile: boolean = false) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || (e as any).button !== 0) {
             if (isMobile) setIsMenuOpen(false);
@@ -180,15 +193,12 @@ const Header: React.FC<HeaderProps> = ({
             e.preventDefault();
             action();
         }
-        if (isMobile) {
-            setIsMenuOpen(false);
-        }
+        if (isMobile) setIsMenuOpen(false);
     };
 
-    const handleBookNowClick = (e: React.MouseEvent) => {
-        e.preventDefault();
-        if (currentView === 'home') {
-            onShowAndScrollToSearchForm?.();
+    const handleBookNowClick = () => {
+        if (isHomePage && onShowAndScrollToSearchForm) {
+            onShowAndScrollToSearchForm();
         } else if (onBookNowRedirect) {
             onBookNowRedirect();
         } else if (onGoHome) {
@@ -256,19 +266,60 @@ const Header: React.FC<HeaderProps> = ({
                             
                             {/* Right Actions (Desktop) / Mobile Toggle */}
                             <div className="flex items-center gap-3">
-                                {/* City Selector Button */}
-                                <button
-                                    onClick={() => setIsCitySelectorOpen(true)}
-                                    className={`hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold border transition-all duration-200 shadow-2xs ${
-                                        isTransparent 
-                                            ? 'bg-white/10 border-white/20 text-white hover:bg-white/20 backdrop-blur-sm' 
-                                            : 'bg-[#F8FAFC] border-[#EAEFF4] text-[#2A3547] hover:border-slate-300 hover:bg-white'
-                                    }`}
-                                >
-                                    <LocationMarkerIcon className={`h-3.5 w-3.5 ${isTransparent ? 'text-emerald-300' : 'text-primary'}`} />
-                                    <span className="max-w-[100px] truncate">{selectedCity}</span>
-                                    <ChevronDownIcon className="h-3.5 w-3.5 opacity-60" />
-                                </button>
+                                {/* City Selector Dropdown */}
+                                <div className="relative city-dropdown-container hidden sm:block">
+                                    <button
+                                        onClick={() => setIsCityDropdownOpen(!isCityDropdownOpen)}
+                                        className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold border transition-all duration-200 shadow-2xs ${
+                                            isTransparent 
+                                                ? 'bg-white/10 border-white/20 text-white hover:bg-white/20 backdrop-blur-sm' 
+                                                : 'bg-[#F8FAFC] border-[#EAEFF4] text-[#2A3547] hover:border-slate-300 hover:bg-white'
+                                        }`}
+                                    >
+                                        <LocationMarkerIcon className={`h-3.5 w-3.5 ${isTransparent ? 'text-emerald-300' : 'text-primary'}`} />
+                                        <span className="max-w-[100px] truncate">{selectedCity}</span>
+                                        <ChevronDownIcon className={`h-3.5 w-3.5 opacity-60 transition-transform ${isCityDropdownOpen ? 'rotate-180' : ''}`} />
+                                    </button>
+
+                                    {isCityDropdownOpen && (
+                                        <div className="absolute top-full right-0 mt-2 w-72 bg-white rounded-2xl shadow-xl border border-[#EAEFF4] overflow-hidden z-50">
+                                            <div className="p-3 border-b border-slate-100 bg-[#F8FAFC]">
+                                                <div className="relative">
+                                                    <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+                                                    <input
+                                                        type="text"
+                                                        placeholder="Search your city..."
+                                                        value={citySearch}
+                                                        onChange={(e) => setCitySearch(e.target.value)}
+                                                        className="w-full pl-8 pr-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary text-slate-800"
+                                                        autoFocus
+                                                    />
+                                                </div>
+                                            </div>
+                                            <div className="max-h-60 overflow-y-auto p-1.5 space-y-0.5">
+                                                {filteredCities.map((city) => (
+                                                    <button
+                                                        key={city.name}
+                                                        onClick={() => handleSelectCity(city)}
+                                                        className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center justify-between ${
+                                                            selectedCity === city.name 
+                                                                ? 'bg-primary text-white font-bold' 
+                                                                : 'text-slate-700 hover:bg-[#F4F7FB]'
+                                                        }`}
+                                                    >
+                                                        <span>{city.name}</span>
+                                                        {selectedCity === city.name && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
+                                                    </button>
+                                                ))}
+                                                {filteredCities.length === 0 && (
+                                                    <div className="py-6 text-center text-slate-400 text-xs italic">
+                                                        No cities found...
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
 
                                 {isAdminLoggedIn ? (
                                     <button 
@@ -281,15 +332,16 @@ const Header: React.FC<HeaderProps> = ({
                                 ) : (
                                     <div className="hidden sm:flex items-center gap-2">
                                         <a 
-                                            href="/admin-login" 
-                                            onClick={(e) => handleNavLinkClick(e, onGoToLogin)} 
-                                            className={`text-xs font-bold px-4 py-2 rounded-full transition-colors ${
+                                            href="#portal" 
+                                            onClick={(e) => handleNavLinkClick(e, onGoToPortalAccess || onGoToLogin)} 
+                                            className={`text-xs font-bold px-3.5 py-2 rounded-full border transition-all flex items-center gap-1.5 ${
                                                 isTransparent 
-                                                    ? 'text-white hover:bg-white/15' 
-                                                    : 'text-[#7C8FAC] hover:text-[#2A3547] hover:bg-[#F4F7FB]'
+                                                    ? 'border-white/20 text-white hover:bg-white/15' 
+                                                    : 'border-[#EAEFF4] text-[#2A3547] hover:bg-[#F4F7FB]'
                                             }`}
                                         >
-                                            Sign In
+                                            <ShieldCheckIcon className="w-3.5 h-3.5 text-secondary" />
+                                            <span>Portal Access</span>
                                         </a>
 
                                         <button 
@@ -321,7 +373,7 @@ const Header: React.FC<HeaderProps> = ({
                     </div>
                 </header>
             </div>
-            
+
             {/* Mobile Side Drawer & Overlay */}
             <div className={`fixed inset-0 z-[60] lg:hidden ${isMenuOpen ? 'block' : 'hidden'}`} role="dialog" aria-modal="true" aria-labelledby="mobile-menu-title">
                 <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs transition-opacity" aria-hidden="true" onClick={() => setIsMenuOpen(false)}></div>
@@ -349,10 +401,7 @@ const Header: React.FC<HeaderProps> = ({
                     {/* City Selector in Drawer */}
                     <div className="p-4 border-b border-[#EAEFF4] bg-[#F8FAFC]">
                         <button
-                            onClick={() => {
-                                setIsCitySelectorOpen(true);
-                                setIsMenuOpen(false);
-                            }}
+                            onClick={() => setIsCityDropdownOpen(!isCityDropdownOpen)}
                             className="w-full bg-white border border-[#EAEFF4] rounded-2xl px-4 py-3 flex items-center justify-between text-xs font-extrabold text-[#2A3547] hover:border-emerald-400 hover:shadow-xs transition-all"
                         >
                             <div className="flex items-center gap-2.5">
@@ -367,8 +416,37 @@ const Header: React.FC<HeaderProps> = ({
                                     </span>
                                 </div>
                             </div>
-                            <ChevronDownIcon className="h-4 w-4 text-[#7C8FAC]" />
+                            <ChevronDownIcon className={`h-4 w-4 text-[#7C8FAC] transition-transform ${isCityDropdownOpen ? 'rotate-180' : ''}`} />
                         </button>
+
+                        {isCityDropdownOpen && (
+                            <div className="mt-2 bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
+                                <div className="p-2 border-b border-slate-100">
+                                    <input
+                                        type="text"
+                                        placeholder="Search city..."
+                                        value={citySearch}
+                                        onChange={(e) => setCitySearch(e.target.value)}
+                                        className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-primary"
+                                    />
+                                </div>
+                                <div className="max-h-48 overflow-y-auto p-1.5 space-y-0.5">
+                                    {filteredCities.map((city) => (
+                                        <button
+                                            key={city.name}
+                                            onClick={() => handleSelectCity(city)}
+                                            className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold ${
+                                                selectedCity === city.name
+                                                    ? 'bg-primary text-white'
+                                                    : 'text-slate-700 hover:bg-slate-50'
+                                            }`}
+                                        >
+                                            {city.name}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
                     </div>
 
                     {/* Drawer Navigation Links */}
@@ -442,19 +520,11 @@ const Header: React.FC<HeaderProps> = ({
                                 
                                 <div className="flex items-center justify-center gap-3 pt-1">
                                     <a 
-                                        href="/admin-login" 
-                                        onClick={(e) => handleNavLinkClick(e, onGoToLogin, true)} 
+                                        href="#portal" 
+                                        onClick={(e) => handleNavLinkClick(e, onGoToPortalAccess || onGoToLogin, true)} 
                                         className="text-[11px] font-extrabold text-[#7C8FAC] hover:text-primary transition-colors"
                                     >
-                                        Admin Portal
-                                    </a>
-                                    <span className="text-slate-300">•</span>
-                                    <a 
-                                        href="/manager-login" 
-                                        onClick={(e) => handleNavLinkClick(e, () => window.location.href = '/manager-login', true)} 
-                                        className="text-[11px] font-extrabold text-[#7C8FAC] hover:text-primary transition-colors"
-                                    >
-                                        Manager Portal
+                                        Portal Access
                                     </a>
                                 </div>
                             </>
@@ -475,14 +545,7 @@ const Header: React.FC<HeaderProps> = ({
                     </button>
                 </div>
             )}
-            
-            {isCitySelectorOpen && (
-                <CitySelectorDialog
-                    cities={cities}
-                    onClose={() => setIsCitySelectorOpen(false)}
-                    onSelectCity={handleSelectCity}
-                />
-            )}
+
         </>
     );
 };

@@ -71,7 +71,7 @@ const ManagerLoginPage: React.FC<ManagerLoginPageProps> = ({
     setError('');
 
     try {
-      const result = await signIn(email, password);
+      const result = await signIn(email.trim(), password);
 
       if (result.success && result.user) {
         const managerUser: AdminUser = {
@@ -82,7 +82,7 @@ const ManagerLoginPage: React.FC<ManagerLoginPageProps> = ({
             (isGeneralManager ? 'General Manager' : 'Service Manager'),
           email: result.user.email || '',
           role: {
-            id: isGeneralManager ? 'role-manager' : 'role-service-manager',
+            id: isGeneralManager ? 'generalmanager' : 'servicemanager',
             name: selectedRole,
             permissions: []
           },
@@ -211,7 +211,7 @@ const ManagerLoginPage: React.FC<ManagerLoginPageProps> = ({
                       id="manager-email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder={isGeneralManager ? 'manager@roadrobos.com' : 'service@roadrobos.com'}
+                      placeholder={isGeneralManager ? 'general@roadrobos.com' : 'service@roadrobos.com'}
                       className="w-full bg-transparent text-xs sm:text-sm font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none mt-0.5"
                       required
                     />

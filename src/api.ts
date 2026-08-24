@@ -1,13 +1,29 @@
-// API Configuration
-// API Configuration
 import { supabase } from './supabaseClient';
-// Ensure no circular dependency via auth.ts
+
+// Cache the isolated GoTrue client so it doesn't leak memory on repeated clicks
+let isolatedTempClient: any = null;
+
 import { signUp, signIn, signOut, resetPassword } from './auth';
+import { type Bike, type PickupLocation, type LocationStatus, type Transaction } from '../types';
+import { bikes as constantsBikes, pickupLocations as constantsLocations } from '../constants';
+import { getBikeImage, getFallbackImage } from './assets/bikeImports';
+
+// --- SUPABASE CONFIGURATION ---
+const isSupabaseConfigured = !!import.meta.env.VITE_SUPABASE_URL && !!import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 // Helper to handle Supabase errors consistent with previous API usage
-const handleResponse = ({ data, error }: { data: any, error: any }) => {
-    if (error) throw new Error(error.message);
+const handleResponse = ({ data, error, status }: { data: any, error: any, status?: number }) => {
+    if (error) {
+        console.error(`[Supabase Error] Status ${status || 'unknown'}:`, error);
+        throw new Error(error.message || 'Database operation failed');
+    }
     return data;
+};
+
+// Safe numeric conversion to prevent NaN errors
+const toN = (val: any) => {
+    const n = Number(val);
+    return isNaN(n) ? 0 : n;
 };
 
 // ============================================================================
@@ -73,6 +89,7 @@ export const userAPI = {
 
 export const bikeAPI = {
     getAll: async (filters?: { type?: string; availability?: string }) => {
+
         let query = supabase
             .from('bikes')
             .select(`
@@ -114,9 +131,21 @@ export const bikeAPI = {
                 month: bike.km_limit_month
             },
             excessKmCharge: bike.excess_km_charge,
-            images: bike.bike_images?.sort((a: any, b: any) => a.display_order - b.display_order).map((img: any) => img.image_url) || [],
-            colorVariants: bike.bike_color_variants || []
-        })).sort((a: any, b: any) => {
+            availableCount: bike.available_count || (bike.total_stock || 0) - (bike.booked_count || 0),
+            service_status: bike.service_status || 'none',
+            currentStatus: bike.current_status || 'readyRent',
+            checks: bike.checks || {},
+            assignedTech: bike.assigned_tech || '',
+            spareParts: bike.spare_parts || [],
+            partsReport: bike.parts_report || '',
+            images: bike.bike_images?.length > 0
+                ? bike.bike_images.sort((a: any, b: any) => a.display_order - b.display_order).map((img: any) => getBikeImage(img.image_url, bike.name))
+                : [getFallbackImage(bike.name)],
+            colorVariants: (bike.bike_color_variants || []).map((cv: any) => ({
+                colorName: cv.color_name,
+                imageUrl: cv.image_url
+            }))
+        })).filter((b: any) => b.images !== undefined).sort((a: any, b: any) => {
             const statusOrder = { 'Available': 0, 'Booked': 1, 'Maintenance': 2, 'Coming Soon': 3 };
             const orderA = statusOrder[a.availability as keyof typeof statusOrder] ?? 99;
             const orderB = statusOrder[b.availability as keyof typeof statusOrder] ?? 99;
@@ -125,6 +154,7 @@ export const bikeAPI = {
     },
 
     getById: async (id: number) => {
+
         const { data, error } = await supabase
             .from('bikes')
             .select(`
@@ -162,7 +192,14 @@ export const bikeAPI = {
                 month: data.km_limit_month
             },
             excessKmCharge: data.excess_km_charge,
-            images: data.bike_images?.sort((a: any, b: any) => a.display_order - b.display_order).map((img: any) => img.image_url) || [],
+            availableCount: data.available_count || (data.total_stock || 0) - (data.booked_count || 0),
+            service_status: data.service_status || 'none',
+            currentStatus: data.current_status || 'readyRent',
+            checks: data.checks || {},
+            assignedTech: data.assigned_tech || '',
+            spareParts: data.spare_parts || [],
+            partsReport: data.parts_report || '',
+            images: data.bike_images?.length > 0 ? data.bike_images.sort((a: any, b: any) => a.display_order - b.display_order).map((img: any) => getBikeImage(img.image_url, data.name)) : [getFallbackImage(data.name)],
             colorVariants: data.bike_color_variants || []
         };
     },
@@ -290,7 +327,7 @@ export const bookingAPI = {
         };
     },
 
-    updatePaymentStatus: async (id: string, status: 'Paid' | 'Pending' | 'Failed', mode?: string) => {
+    updatePaymentStatus: async (id: string, status: 'completed' | 'pending' | 'failed', mode?: string) => {
         const updateData: any = { payment_status: status };
         if (mode) updateData.payment_mode = mode;
 
@@ -304,8 +341,8 @@ export const bookingAPI = {
 
         if (error) throw new Error(error.message);
 
-        // 2. If Paid, Insert Transaction (to sync with Dashboard Revenue)
-        if (status === 'Paid') {
+        // 2. If completed, Insert Transaction (to sync with Dashboard Revenue)
+        if (status === 'completed') {
             try {
                 // Check if transaction already exists to avoid duplicates
                 const { data: existingTx } = await supabase
@@ -318,7 +355,7 @@ export const bookingAPI = {
                     await supabase.from('transactions').insert({
                         booking_id: id,
                         amount: booking.total_payable || booking.total_fare || 0, // Handle both field names
-                        status: 'paid',
+                        status: 'completed',
                         payment_mode: mode || 'CASH',
                         transaction_id: `MANUAL-${Date.now()}` // Generate a manual ID
                     });
@@ -393,80 +430,94 @@ export const utilityAPI = {
 
 export const adminAPI = {
     getDashboardStats: async (params?: { year?: number; month?: number; day?: number; startDate?: string; endDate?: string }) => {
-        // Prepare Date Filters for Bookings
-        let bookingFilter = supabase
-            .from('bookings')
-            .select('*', { count: 'exact', head: true });
+        try {
+            // Prepare Date Filters for Bookings
+            let bookingFilter = supabase
+                .from('bookings')
+                .select('*', { count: 'exact', head: true });
 
-        let revenueBookingFilter = supabase
-            .from('bookings')
-            .select('total_fare, total_payable')
-            .ilike('payment_status', 'paid')
-            .eq('payment_mode', 'CASH');
+            let revenueBookingFilter = supabase
+                .from('bookings')
+                .select('total_fare, total_payable')
+                .ilike('payment_status', 'paid')
+                .eq('payment_mode', 'CASH');
 
-        if (params) {
-            if (params.startDate && params.endDate) {
-                const start = `${params.startDate} 00:00:00`;
-                const end = `${params.endDate} 23:59:59`;
-                bookingFilter = bookingFilter.gte('created_at', start).lte('created_at', end);
-                revenueBookingFilter = revenueBookingFilter.gte('created_at', start).lte('created_at', end);
-            } else if (params.year && params.month && params.day) {
-                const dateStr = `${params.year}-${String(params.month).padStart(2, '0')}-${String(params.day).padStart(2, '0')}`;
-                bookingFilter = bookingFilter.gte('created_at', `${dateStr} 00:00:00`).lte('created_at', `${dateStr} 23:59:59`);
-                revenueBookingFilter = revenueBookingFilter.gte('created_at', `${dateStr} 00:00:00`).lte('created_at', `${dateStr} 23:59:59`);
-            } else if (params.year && params.month) {
-                const start = `${params.year}-${String(params.month).padStart(2, '0')}-01`;
-                const lastDay = new Date(params.year, params.month, 0).getDate();
-                const end = `${params.year}-${String(params.month).padStart(2, '0')}-${lastDay}`;
-                bookingFilter = bookingFilter.gte('created_at', `${start} 00:00:00`).lte('created_at', `${end} 23:59:59`);
-                revenueBookingFilter = revenueBookingFilter.gte('created_at', `${start} 00:00:00`).lte('created_at', `${end} 23:59:59`);
+            if (params) {
+                if (params.startDate && params.endDate) {
+                    const start = `${params.startDate} 00:00:00`;
+                    const end = `${params.endDate} 23:59:59`;
+                    bookingFilter = bookingFilter.gte('created_at', start).lte('created_at', end);
+                    revenueBookingFilter = revenueBookingFilter.gte('created_at', start).lte('created_at', end);
+                } else if (params.year && params.month && params.day) {
+                    const dateStr = `${params.year}-${String(params.month).padStart(2, '0')}-${String(params.day).padStart(2, '0')}`;
+                    bookingFilter = bookingFilter.gte('created_at', `${dateStr} 00:00:00`).lte('created_at', `${dateStr} 23:59:59`);
+                    revenueBookingFilter = revenueBookingFilter.gte('created_at', `${dateStr} 00:00:00`).lte('created_at', `${dateStr} 23:59:59`);
+                } else if (params.year && params.month) {
+                    const start = `${params.year}-${String(params.month).padStart(2, '0')}-01`;
+                    const lastDay = new Date(params.year, params.month, 0).getDate();
+                    const end = `${params.year}-${String(params.month).padStart(2, '0')}-${lastDay}`;
+                    bookingFilter = bookingFilter.gte('created_at', `${start} 00:00:00`).lte('created_at', `${end} 23:59:59`);
+                    revenueBookingFilter = revenueBookingFilter.gte('created_at', `${start} 00:00:00`).lte('created_at', `${end} 23:59:59`);
+                }
             }
+
+            // Get total bookings count
+            const { count: bookingCount } = await bookingFilter;
+
+            // Get total revenue: Bookings (Paid, CASH only) + Settlements (Credit)
+            const { data: bookingData } = await revenueBookingFilter;
+            const bookingRevenue = bookingData?.reduce((sum: number, b: any) => sum + (Number(b.total_payable) || Number(b.total_fare) || 0), 0) || 0;
+
+            // Fetch Settlements from Razorpay via Edge Function
+            let settlementRevenue = 0;
+            try {
+                const today = new Date();
+                const settlementBody = params && (params.year || params.startDate) ? params : { year: today.getFullYear(), month: today.getMonth() + 1 };
+                const { data: settlementResponse } = await supabase.functions.invoke('fetch-settlements', {
+                    body: settlementBody
+                });
+                settlementRevenue = settlementResponse?.settlements?.reduce((sum: number, s: any) => sum + ((Number(s.credit) || 0) / 100), 0) || 0;
+            } catch (err) {
+                console.warn('Settlements fetch fallback:', err);
+            }
+
+            const totalRevenue = bookingRevenue + settlementRevenue;
+
+            // Get bike count for fleet utilization
+            const { count: bikeCount } = await supabase.from('bikes').select('*', { count: 'exact', head: true });
+            const { count: activeBookings } = await supabase.from('bookings').select('*', { count: 'exact', head: true }).or('status.eq.confirmed,status.eq.accepted,status.eq.started');
+            const fleetUtilization = bikeCount && bikeCount > 0 ? Math.round(((activeBookings || 0) / bikeCount) * 100) : 0;
+
+            // Get new applications count
+            const { count: newApplications } = await supabase.from('job_applications').select('*', { count: 'exact', head: true }).eq('status', 'Pending');
+
+            // Get pending enquiries
+            const { count: pendingEnquiries } = await supabase.from('enquiries').select('*', { count: 'exact', head: true }).eq('status', 'New');
+
+            // Get pending reviews
+            const { count: pendingReviews } = await supabase.from('reviews').select('*', { count: 'exact', head: true }).eq('status', 'Pending');
+
+            return {
+                totalBookings: bookingCount || 0,
+                totalRevenue: totalRevenue,
+                fleetUtilization: fleetUtilization,
+                newPartners: newApplications || 0,
+                pendingEnquiries: pendingEnquiries || 0,
+                pendingReviews: pendingReviews || 0,
+                bikeCount: bikeCount || 0
+            };
+        } catch (error) {
+            console.error("Error fetching dashboard stats:", error);
+            return {
+                totalBookings: 0,
+                totalRevenue: 0,
+                fleetUtilization: 0,
+                newPartners: 0,
+                pendingEnquiries: 0,
+                pendingReviews: 0,
+                bikeCount: 0
+            };
         }
-
-        // Get total bookings count
-        const { count: bookingCount } = await bookingFilter;
-
-        // Get total revenue: Bookings (Paid, CASH only) + Settlements (Credit)
-        const { data: bookingData } = await revenueBookingFilter;
-
-        const bookingRevenue = bookingData?.reduce((sum: number, b: any) => sum + (Number(b.total_payable) || Number(b.total_fare) || 0), 0) || 0;
-
-        // Fetch Settlements from Razorpay via Edge Function
-        const today = new Date();
-        const settlementBody = params && (params.year || params.startDate) ? params : { year: today.getFullYear(), month: today.getMonth() + 1 };
-
-        const { data: settlementResponse } = await supabase.functions.invoke('fetch-settlements', {
-            body: settlementBody
-        });
-
-        // Settlement API returns values in paise (divide by 100 for INR)
-        const settlementRevenue = settlementResponse?.settlements?.reduce((sum: number, s: any) => sum + ((Number(s.credit) || 0) / 100), 0) || 0;
-
-        const totalRevenue = bookingRevenue + settlementRevenue;
-
-        // Get bike count for fleet utilization
-        const { count: bikeCount } = await supabase.from('bikes').select('*', { count: 'exact', head: true });
-        const { count: activeBookings } = await supabase.from('bookings').select('*', { count: 'exact', head: true }).eq('status', 'confirmed');
-        const fleetUtilization = bikeCount > 0 ? (activeBookings / bikeCount) * 100 : 0;
-
-        // Get new applications count
-        const { count: newApplications } = await supabase.from('job_applications').select('*', { count: 'exact', head: true }).eq('status', 'Pending');
-
-        // Get pending enquiries
-        const { count: pendingEnquiries } = await supabase.from('enquiries').select('*', { count: 'exact', head: true }).eq('status', 'New');
-
-        // Get pending reviews
-        const { count: pendingReviews } = await supabase.from('reviews').select('*', { count: 'exact', head: true }).eq('status', 'Pending');
-
-        return {
-            totalBookings: bookingCount || 0,
-            totalRevenue: totalRevenue,
-            fleetUtilization: fleetUtilization,
-            newPartners: newApplications || 0,
-            pendingEnquiries: pendingEnquiries || 0,
-            pendingReviews: pendingReviews || 0,
-            bikeCount: bikeCount || 0
-        };
     },
 
     // Generic Reports Data Fetcher
@@ -533,11 +584,7 @@ export const adminAPI = {
     getTransactions: async () => {
         const { data, error } = await supabase
             .from('transactions')
-            .select(`
-                *,
-                bookings (booking_id),
-                users (name, email)
-            `)
+            .select('*')
             .order('created_at', { ascending: false });
 
         if (error) throw new Error(error.message);
@@ -547,7 +594,7 @@ export const adminAPI = {
             bookingId: t.booking_id || t.bookings?.booking_id || 'N/A',
             customerName: t.customer_name || t.users?.name || 'Guest User',
             amount: parseFloat(t.amount) || 0,
-            status: t.status === 'paid' ? 'Paid' : t.status === 'pending' ? 'Pending' : 'Failed',
+            status: ((t.status === 'paid' || t.status === 'Paid') ? 'Paid' : (t.status === 'pending' || t.status === 'Pending') ? 'Pending' : 'Failed') as 'Paid' | 'Pending' | 'Failed',
             date: t.created_at || t.updated_at || new Date().toISOString(),
             razorpay_order_id: t.razorpay_order_id || null,
             razorpay_payment_id: t.razorpay_payment_id || null,
@@ -555,11 +602,12 @@ export const adminAPI = {
             payment_method: t.payment_method || 'razorpay',
             created_at: t.created_at || null,
             updated_at: t.updated_at || null,
-        }));
+        })) as Transaction[];
     },
 
     // Bikes
     getBikes: async () => {
+
         // Fetch all bikes with related data
         const { data, error } = await supabase
             .from('bikes')
@@ -603,7 +651,16 @@ export const adminAPI = {
             },
             excessKmCharge: bike.excess_km_charge,
             deposit: bike.deposit || 0,
-            images: bike.bike_images?.sort((a: any, b: any) => a.display_order - b.display_order).map((img: any) => img.image_url) || [],
+            totalStock: bike.total_stock || 0,
+            bookedCount: bike.booked_count || 0,
+            availableCount: bike.available_count || (bike.total_stock || 0) - (bike.booked_count || 0),
+            service_status: bike.service_status || 'none',
+            currentStatus: bike.current_status || 'readyRent',
+            checks: bike.checks || {},
+            assignedTech: bike.assigned_tech || '',
+            spareParts: bike.spare_parts || [],
+            partsReport: bike.parts_report || '',
+            images: bike.bike_images?.length > 0 ? bike.bike_images.sort((a: any, b: any) => a.display_order - b.display_order).map((img: any) => getBikeImage(img.image_url, bike.name)) : [getFallbackImage(bike.name)],
             colorVariants: bike.bike_color_variants || []
         }));
     },
@@ -616,24 +673,37 @@ export const adminAPI = {
             availability: data.availability,
             cc: data.specs?.cc,
             transmission: data.specs?.transmission,
-            deposit: Number(data.deposit),
+            deposit: toN(data.deposit),
 
             // Prices
-            price_hour: Number(data.price?.hour),
-            price_day: Number(data.price?.day),
-            price_week: Number(data.price?.week),
-            price_month: Number(data.price?.month),
+            price_hour: toN(data.price?.hour),
+            price_day: toN(data.price?.day),
+            price_week: toN(data.price?.week),
+            price_month: toN(data.price?.month),
+
+            // Stock
+            total_stock: toN(data.totalStock || 0),
+            booked_count: toN(data.bookedCount || 0),
+            available_count: toN((data.totalStock || 0) - (data.bookedCount || 0)),
 
             // Limits
-            km_limit_hour: Number(data.kmLimit?.hour || 0),
-            km_limit_day: Number(data.kmLimit?.day || 0),
-            km_limit_week: Number(data.kmLimit?.week || 0),
-            km_limit_month: Number(data.kmLimit?.month || 0),
-            excess_km_charge: Number(data.excessKmCharge || 0),
+            km_limit_hour: toN(data.kmLimit?.hour || 0),
+            km_limit_day: toN(data.kmLimit?.day || 0),
+            km_limit_week: toN(data.kmLimit?.week || 0),
+            km_limit_month: toN(data.kmLimit?.month || 0),
+            excess_km_charge: toN(data.excessKmCharge || 0),
 
             // Min Booking
-            min_booking_hour: Number(data.minBookingDur?.hour || 0),
-            min_booking_day: Number(data.minBookingDur?.day || 0)
+            min_booking_hour: toN(data.minBookingDur?.hour || 0),
+            min_booking_day: toN(data.minBookingDur?.day || 0),
+
+            // Service Fields
+            service_status: data.service_status || 'none',
+            current_status: data.currentStatus || 'readyRent',
+            checks: data.checks || {},
+            assigned_tech: data.assignedTech || '',
+            spare_parts: data.spareParts || [],
+            parts_report: data.partsReport || ''
         };
 
         // 2. Insert into bikes table
@@ -660,67 +730,103 @@ export const adminAPI = {
             }
         }
 
+        // 4. Insert color variants if any
+        if (data.colorVariants && data.colorVariants.length > 0) {
+            const colorInserts = data.colorVariants.map((cv: any) => ({
+                bike_id: bike.id,
+                color_name: cv.colorName,
+                image_url: cv.imageUrl || ''
+            }));
+            await supabase.from('bike_color_variants').insert(colorInserts);
+        }
+
         return bike;
     },
 
     updateBike: async (id: number, data: any) => {
-        // 1. Prepare flat bike object
-        const bikePayload = {
-            name: data.name,
-            type: data.type,
-            availability: data.availability,
-            cc: data.specs?.cc,
-            transmission: data.specs?.transmission,
-            deposit: Number(data.deposit),
+        // 1. Prepare dynamic bike payload (Partial Updates)
+        const bikePayload: any = {};
 
-            // Prices
-            price_hour: Number(data.price?.hour),
-            price_day: Number(data.price?.day),
-            price_week: Number(data.price?.week),
-            price_month: Number(data.price?.month),
+        if (data.name !== undefined) bikePayload.name = data.name;
+        if (data.type !== undefined) bikePayload.type = data.type;
+        if (data.availability !== undefined) bikePayload.availability = data.availability;
+        if (data.specs?.cc !== undefined) bikePayload.cc = data.specs.cc;
+        if (data.specs?.transmission !== undefined) bikePayload.transmission = data.specs.transmission;
+        if (data.deposit !== undefined) bikePayload.deposit = toN(data.deposit);
 
-            // Limits
-            km_limit_hour: Number(data.kmLimit?.hour || 0),
-            km_limit_day: Number(data.kmLimit?.day || 0),
-            km_limit_week: Number(data.kmLimit?.week || 0),
-            km_limit_month: Number(data.kmLimit?.month || 0),
-            excess_km_charge: Number(data.excessKmCharge || 0),
+        // Prices
+        if (data.price?.hour !== undefined) bikePayload.price_hour = toN(data.price.hour);
+        if (data.price?.day !== undefined) bikePayload.price_day = toN(data.price.day);
+        if (data.price?.week !== undefined) bikePayload.price_week = toN(data.price.week);
+        if (data.price?.month !== undefined) bikePayload.price_month = toN(data.price.month);
+        if (data.price?.quarterly !== undefined) bikePayload.price_quarterly = toN(data.price.quarterly);
+        if (data.price?.yearly !== undefined) bikePayload.price_yearly = toN(data.price.yearly);
 
-            // Min Booking
-            min_booking_hour: Number(data.minBookingDur?.hour || 0),
-            min_booking_day: Number(data.minBookingDur?.day || 0)
-        };
+        // Stock (Only update if explicitly provided, avoid resetting to 0)
+        if (data.totalStock !== undefined) {
+            bikePayload.total_stock = toN(data.totalStock);
+            if (data.bookedCount !== undefined) {
+                bikePayload.booked_count = toN(data.bookedCount);
+                bikePayload.available_count = toN(data.totalStock - data.bookedCount);
+            }
+        }
+
+        // Limits
+        if (data.kmLimit?.hour !== undefined) bikePayload.km_limit_hour = toN(data.kmLimit.hour);
+        if (data.kmLimit?.day !== undefined) bikePayload.km_limit_day = toN(data.kmLimit.day);
+        if (data.kmLimit?.week !== undefined) bikePayload.km_limit_week = toN(data.kmLimit.week);
+        if (data.kmLimit?.month !== undefined) bikePayload.km_limit_month = toN(data.kmLimit.month);
+        if (data.excessKmCharge !== undefined) bikePayload.excess_km_charge = toN(data.excessKmCharge);
+
+        // Min Booking
+        if (data.minBookingDur?.hour !== undefined) bikePayload.min_booking_hour = toN(data.minBookingDur.hour);
+        if (data.minBookingDur?.day !== undefined) bikePayload.min_booking_day = toN(data.minBookingDur.day);
+
+        // Service Fields
+        if (data.service_status !== undefined) bikePayload.service_status = data.service_status;
+        if (data.currentStatus !== undefined) bikePayload.current_status = data.currentStatus;
+        if (data.checks !== undefined) bikePayload.checks = data.checks;
+        if (data.assignedTech !== undefined) bikePayload.assigned_tech = data.assignedTech;
+        if (data.spareParts !== undefined) bikePayload.spare_parts = data.spareParts;
+        if (data.partsReport !== undefined) bikePayload.parts_report = data.partsReport;
 
         // 2. Update bikes table
-        const { data: bike, error } = await supabase
+        const { data: bike, error, status } = await supabase
             .from('bikes')
             .update(bikePayload)
             .eq('id', id)
             .select()
             .single();
 
-        if (error) throw error;
-
         // 3. Update images (Delete all and re-insert)
-        if (data.images) {
-            // Delete existing
+        if (data.images !== undefined) { // Check if images array was provided in the update data
             await supabase.from('bike_images').delete().eq('bike_id', id);
-
-            // Insert new
-            const imageInserts = data.images
-                .filter((url: string) => url && url.trim() !== '')
-                .map((url: string, index: number) => ({
-                    bike_id: id,
-                    image_url: url,
-                    display_order: index + 1
-                }));
-
-            if (imageInserts.length > 0) {
+            if (data.images.length > 0) {
+                const imageInserts = data.images
+                    .filter((url: string) => url && url.trim() !== '')
+                    .map((url: string, index: number) => ({
+                        bike_id: id,
+                        image_url: url,
+                        display_order: index + 1
+                    }));
                 await supabase.from('bike_images').insert(imageInserts);
             }
         }
 
-        return bike;
+        // 4. Update color variants (Delete all and re-insert)
+        if (data.colorVariants !== undefined) { // Check if colorVariants array was provided in the update data
+            await supabase.from('bike_color_variants').delete().eq('bike_id', id);
+            if (data.colorVariants.length > 0) {
+                const colorInserts = data.colorVariants.map((cv: any) => ({
+                    bike_id: id,
+                    color_name: cv.colorName,
+                    image_url: cv.imageUrl || ''
+                }));
+                await supabase.from('bike_color_variants').insert(colorInserts);
+            }
+        }
+
+        return handleResponse({ data: bike, error, status });
     },
 
     deleteBike: async (id: number) => {
@@ -771,7 +877,18 @@ export const adminAPI = {
     deleteEnquiry: async (id: string) => handleResponse(await supabase.from('enquiries').delete().eq('id', id)),
 
     // Reviews
-    getReviews: async () => handleResponse(await supabase.from('reviews').select('*')),
+    getReviews: async () => {
+        const { data, error } = await supabase.from('reviews').select('*');
+        if (error) throw new Error(error.message);
+        return (data || []).map((r: any) => ({
+            id: r.id,
+            name: r.name,
+            rating: r.rating,
+            text: r.text,
+            status: r.status,
+            userId: r.user_id
+        }));
+    },
     createReview: async (data: any) => {
         const { data: result, error } = await supabase.functions.invoke('submit-review', { body: data });
         if (error) throw new Error(error.message);
@@ -780,11 +897,20 @@ export const adminAPI = {
     updateReview: async (id: string, data: any) => handleResponse(await supabase.from('reviews').update({ status: data.status }).eq('id', id)),
     deleteReview: async (id: string) => handleResponse(await supabase.from('reviews').delete().eq('id', id)),
 
+
+
     // Locations (using pickup_locations table)
-    getLocations: async () => {
+    getLocations: async (): Promise<PickupLocation[]> => {
         const { data, error } = await supabase.from('pickup_locations').select('*').eq('is_active', true);
-        if (error) throw error;
-        return data?.map((l: any) => l.name) || [];
+        if (error) {
+            console.warn("Failed to fetch locations, using constants:", error);
+            return constantsLocations;
+        }
+
+        return (data || []).map((l: any) => ({
+            name: l.name,
+            status: (l.status as LocationStatus) || 'active'
+        }));
     },
     createLocation: async (name: string) => handleResponse(await supabase.from('pickup_locations').insert({ name, is_active: true })),
     updateLocation: async (oldName: string, name: string) => handleResponse(await supabase.from('pickup_locations').update({ name }).eq('name', oldName)),
@@ -812,6 +938,79 @@ export const adminAPI = {
             status: app.status
         })) || [];
     },
+
+    // Bike Units (Individual Assets)
+    getBikeUnits: async () => {
+        const { data, error } = await supabase
+            .from('bike_units')
+            .select(`
+                *,
+                bikes (name, type)
+            `)
+            .order('unit_number', { ascending: true });
+        if (error) throw error;
+        return data;
+    },
+
+    addBikeUnit: async (unit: any) => {
+        const { data, error } = await supabase
+            .from('bike_units')
+            .insert(unit)
+            .select()
+            .single();
+        if (error) throw error;
+        return data;
+    },
+
+    updateBikeUnit: async (id: string, updates: any) => {
+        // Map camelCase to snake_case for updates if needed, though most units use snake_case
+        const payload: any = {};
+        if (updates.status !== undefined) payload.status = updates.status;
+        if (updates.unit_number !== undefined) payload.unit_number = updates.unit_number;
+        if (updates.color_name !== undefined) payload.color_name = updates.color_name;
+        if (updates.last_service_km !== undefined) payload.last_service_km = updates.last_service_km;
+
+        // Service fields mapping (matches SQL addition)
+        if (updates.service_status !== undefined) payload.service_status = updates.service_status;
+        if (updates.checks !== undefined) payload.checks = updates.checks;
+        if (updates.assignedTech !== undefined || updates.assigned_tech !== undefined) payload.assigned_tech = updates.assignedTech || updates.assigned_tech;
+        if (updates.spareParts !== undefined || updates.spare_parts !== undefined) payload.spare_parts = updates.spareParts || updates.spare_parts;
+        if (updates.partsReport !== undefined || updates.parts_report !== undefined) payload.parts_report = updates.partsReport || updates.parts_report;
+
+        console.log(">> SERVICE HUB DEBUG: updateBikeUnit | ID:", id, "| Payload:", payload);
+
+        const { data, error, status } = await supabase
+            .from('bike_units')
+            .update(payload)
+            .eq('id', id)
+            .select()
+            .single();
+
+        if (error) {
+            console.error(">> SERVICE HUB DEBUG: updateBikeUnit Error:", error);
+        }
+
+        return handleResponse({ data, error, status });
+    },
+
+    deleteBikeUnit: async (id: string) => {
+        const { error } = await supabase
+            .from('bike_units')
+            .delete()
+            .eq('id', id);
+        if (error) throw error;
+        return true;
+    },
+
+    deleteAllBikeUnits: async () => {
+        const { error } = await supabase
+            .from('bike_units')
+            .delete()
+            .neq('id', '00000000-0000-0000-0000-000000000000'); // Delete all by matching non-null dummy UUID
+        if (error) throw error;
+        return true;
+    },
+
     createApplication: async (data: any) => {
         // Use Edge Function to bypass RLS
         const requestData = {
@@ -823,8 +1022,7 @@ export const adminAPI = {
             resumeUrl: data.resumeFileContent || data.resumeUrl || ''
         };
 
-        console.log('=== Submitting Application via Edge Function ===');
-        console.log('Request data:', requestData);
+
 
         const { data: result, error } = await supabase.functions.invoke('submit-application', {
             body: requestData
@@ -840,7 +1038,6 @@ export const adminAPI = {
             throw new Error(result.error || 'Application submission failed');
         }
 
-        console.log('=== Application Submitted Successfully ===', result.data);
         return result.data;
     },
     updateApplication: async (id: string, status: string) => handleResponse(await supabase.from('job_applications').update({ status }).eq('id', id)),
@@ -864,22 +1061,71 @@ export const adminAPI = {
             .from('admin_users')
             .select(`
                 id, role,
-                users(id, name, email)
+                users(id, full_name, email)
             `);
         if (error) throw error;
         return data.map((au: any) => ({
             id: au.id,
             role: au.role,
             user_id: au.users?.id,
-            name: au.users?.name,
+            name: au.users?.full_name || au.users?.name || 'Unknown User',
             email: au.users?.email
         }));
     },
     createAdminUser: async (data: any) => {
-        // This is complex because it involves creating an Auth user + Admin entry
-        // Should ideally be an Edge Function 'create-admin-user'
-        console.warn('Creating admin user requires Edge Function or Service Role');
-        return { success: false, error: 'Not implemented client-side' };
+        try {
+            // 1. Singleton pattern for the temporary client to prevent the 
+            // "Multiple GoTrueClient instances detected" browser warning.
+            if (!isolatedTempClient) {
+                const { createClient } = await import('@supabase/supabase-js');
+                isolatedTempClient = createClient(
+                    import.meta.env.VITE_SUPABASE_URL,
+                    import.meta.env.VITE_SUPABASE_ANON_KEY,
+                    {
+                        auth: {
+                            persistSession: false,
+                            autoRefreshToken: false,
+                            storageKey: 'temp-admin-auth-token'
+                        }
+                    }
+                );
+            }
+
+            // 2. Sign up the new user in Supabase Auth
+            const { data: authData, error: authError } = await isolatedTempClient.auth.signUp({
+                email: data.email,
+                password: data.password,
+                options: { data: { name: data.name } }
+            });
+
+            if (authError) throw authError;
+            if (!authData.user) throw new Error('User creation failed to return a user object.');
+
+            // 3. SECURE RPC INSERT bypassing RLS front-door locks
+            const { error: adminError } = await supabase.rpc('assign_admin_role', {
+                target_user_id: authData.user.id,
+                target_role: data.role
+            });
+
+            if (adminError) throw adminError;
+
+            // Wait a moment for the database trigger to populate `public.users` just in case
+            await new Promise(resolve => setTimeout(resolve, 500));
+
+            return { success: true, user: authData.user };
+        } catch (err: any) {
+            console.error('Failed to create admin:', err);
+
+            // Handle Supabase Auth Rate Limiting Dynamic Timeframes
+            if (err.message && err.message.includes('seconds')) {
+                return {
+                    success: false,
+                    error: `Supabase security limits new Admin registrations. ${err.message}`
+                };
+            }
+
+            return { success: false, error: err.message || 'Unknown error occurred' };
+        }
     },
     resetUserPassword: async (id: string, password: string) => {
         // Also restricted
@@ -912,6 +1158,60 @@ export const adminAPI = {
         }
 
         return data;
+    },
+
+    // Parts Inventory
+    getPartsInventory: async () => {
+        const { data, error } = await supabase.from('parts_inventory').select('*').order('sr_no', { ascending: true });
+        if (error) throw error;
+        return (data || []).map((p: any) => ({
+            srNo: p.sr_no,
+            name: p.name,
+            price: p.price,
+            category: p.category,
+            stock: { current: p.stock_current, min: p.stock_min, max: p.stock_max },
+            highValue: p.high_value,
+            lastOrdered: p.last_ordered,
+            compatibleModels: p.compatible_models || []
+        }));
+    },
+
+    updatePartStock: async (srNo: number, delta: number) => {
+        // Atomic update would be better via RPC, but for now simple fetch-update or direct update if we trust current
+        // Let's use a simple update for stock_current
+        const { data: currentPart, error: fetchError } = await supabase.from('parts_inventory').select('stock_current').eq('sr_no', srNo).single();
+        if (fetchError) throw fetchError;
+
+        const newStock = Math.max(0, (currentPart.stock_current || 0) + delta);
+        const { data, error } = await supabase
+            .from('parts_inventory')
+            .update({ stock_current: newStock })
+            .eq('sr_no', srNo)
+            .select()
+            .single();
+
+        if (error) throw error;
+        return data;
+    },
+
+    getServiceLogs: async () => {
+        const { data, error } = await supabase
+            .from('service_logs')
+            .select(`
+                *,
+                bike: bikes(name)
+            `)
+            .order('completed_at', { ascending: false });
+        if (error) throw error;
+        return (data || []).map((l: any) => ({
+            id: l.id,
+            name: l.bike?.name || 'Unknown Bike',
+            tech: l.technician || 'Staff',
+            parts: (l.parts_replaced || []).join(', '),
+            cost: l.cost,
+            date: l.completed_at ? new Date(l.completed_at).toLocaleDateString() : 'Recent',
+            status: 'Verified'
+        }));
     },
 };
 

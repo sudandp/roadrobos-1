@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { type Bike, type SearchParams, type BookingDetails, type Offer, type RiderInformation, COMPANY_INFO } from '../types';
 import { bikes } from '../constants';
-import { ArrowRightIcon, CheckCircleIcon, CreditCardIcon, DocumentTextIcon, UserCircleIcon, XIcon, ShieldCheckIcon } from './icons/Icons';
+import { ArrowRightIcon, CheckCircleIcon, CreditCardIcon, DocumentTextIcon, UserCircleIcon, XIcon, ShieldCheckIcon, CameraIcon } from './icons/Icons';
 import { calculateFare } from '../src/utils/pricing';
 import { uploadBookingDocuments } from '../src/utils/fileUpload';
 import api, { paymentAPI } from '../src/api';
 import { supabase } from '../src/supabaseClient'; // Import supabase directly
 import { RAZORPAY_KEY_ID } from '../constants';
+import DocumentScanner from './DocumentScanner';
+import { type ParsedDocumentData } from '../src/utils/ocrEngine';
 
 interface BookingPageProps {
   bookingDetails: Omit<BookingDetails, 'user' | 'bookingId' | 'transactionId'>;
@@ -106,6 +108,7 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [isTermsModalOpen, setIsTermsModalOpen] = useState(false);
+  const [isScannerOpen, setIsScannerOpen] = useState(false);
 
   // Coupon state
   const [couponCode, setCouponCode] = useState('');
@@ -210,6 +213,21 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
     setRiderInfo(prev => ({ ...prev, [field]: value }));
   };
 
+  const handleScannerData = (data: Partial<ParsedDocumentData>, file?: File) => {
+    setRiderInfo(prev => ({
+      ...prev,
+      userName: data.userName || prev.userName,
+      aadhaarNumber: data.documentType === 'Aadhaar' ? (data.idNumber || prev.aadhaarNumber) : prev.aadhaarNumber,
+      panNumber: data.documentType === 'PAN' ? (data.idNumber || prev.panNumber) : prev.panNumber,
+      permanentAddress: data.address || prev.permanentAddress,
+    }));
+
+    if (file) {
+      if (data.documentType === 'Aadhaar') setAadhaarFile(file);
+      else if (data.documentType === 'PAN') setPanCardFile(file);
+    }
+  };
+
   const handleApplyCoupon = () => {
     setCouponError('');
     const coupon = offers.find(o => o.code?.toLowerCase() === couponCode.toLowerCase());
@@ -227,22 +245,14 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
     // Additional validation (e.g., min booking value) can be added here
 
     let discountAmount = 0;
-    console.log('=== COUPON DEBUG ===');
-    console.log('Coupon Object:', coupon);
-    console.log('Coupon discountPercent:', coupon.discountPercent);
-    console.log('Coupon flatAmount:', coupon.flatAmount);
-    console.log('Base Total:', baseTotal);
 
     // Use baseTotal for calculation to ensure it matches the displayed fare
     if (coupon.discountPercent) {
       discountAmount = (baseTotal * coupon.discountPercent) / 100;
-      console.log('Calculated Discount Amount:', discountAmount);
     } else if (coupon.flatAmount) {
       discountAmount = coupon.flatAmount;
-      console.log('Flat Discount Amount:', discountAmount);
     }
 
-    console.log('Final Discount Amount:', discountAmount);
     setAppliedCoupon(coupon);
     setDiscount(discountAmount);
     setCouponCode('');
@@ -268,7 +278,6 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
     if (!riderInfo.emailId || !/\S+@\S+\.\S+/.test(riderInfo.emailId)) newErrors.emailId = 'A valid email is required.';
     if (!riderInfo.localAddress) newErrors.localAddress = 'Local address is required.';
     if (!riderInfo.permanentAddress) newErrors.permanentAddress = 'Permanent address is required.';
-    if (!riderInfo.permanentAddress) newErrors.permanentAddress = 'Permanent address is required.';
 
     // Aadhaar Validation
     if (!riderInfo.aadhaarNumber) {
@@ -286,12 +295,10 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
     }
     if (!panCardFile) newErrors.panCardDocument = 'PAN card document is required.';
     if (!riderInfo.vehicleIdNumber) newErrors.vehicleIdNumber = 'Vehicle ID number is required.';
-
     // Driving License - Only required for non-electric vehicles
     if (bike.type !== 'Electric' && !drivingLicenceFile) {
       newErrors.document = 'Please upload your driving licence.';
     }
-
     if (!termsAccepted) newErrors.terms = 'You must accept the terms and conditions.';
     if (!documentsAcknowledged) newErrors.documents = 'You must acknowledge the document submission requirement.';
 
@@ -325,13 +332,11 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
       }
 
       // 2. Upload documents to Supabase Storage
-      console.log('Uploading documents to Supabase Storage...');
       const documentUrls = await uploadBookingDocuments({
         aadhaar: aadhaarFile || undefined,
         pan: panCardFile || undefined,
         license: bike.type !== 'Electric' ? (drivingLicenceFile || undefined) : undefined
       });
-      console.log('Document URLs:', documentUrls);
 
       // 3. Map frontend riderInfo to backend expected format  
       const apiUser = {
@@ -440,13 +445,11 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
     setIsProcessing(true);
     try {
       // STEP 1: Upload documents to Supabase Storage
-      console.log('Uploading documents to Supabase Storage...');
       const documentUrls = await uploadBookingDocuments({
         aadhaar: aadhaarFile || undefined,
         pan: panCardFile || undefined,
         license: bike.type !== 'Electric' ? (drivingLicenceFile || undefined) : undefined
       });
-      console.log('Document URLs:', documentUrls);
 
       // STEP 2: Map frontend riderInfo to backend expected format
       const apiUser = {
@@ -584,14 +587,14 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
                     <h4 className="font-semibold text-lg mb-2">Fare Breakdown</h4>
                     <div className="space-y-1 text-gray-700">
                       <div className="flex justify-between"><span>Base Fare</span><span>₹{onlineFareDetails.baseFare.toFixed(2)}</span></div>
-                      {addons.helmet && <div className="flex justify-between"><span>Extra Helmet</span><span>₹50.00</span></div>}
-                      {addons.insurance && <div className="flex justify-between"><span>Insurance</span><span>₹100.00</span></div>}
+                      {addons.helmet && <div className="flex justify-between"><span>Extra Helmet</span><span className="text-green-600 font-semibold">Included</span></div>}
+                      {addons.insurance && <div className="flex justify-between"><span>Insurance</span><span className="text-green-600 font-semibold">Included</span></div>}
                       {discount > 0 && <div className="flex justify-between text-green-600"><span>Discount</span><span>- ₹{discount.toFixed(2)}</span></div>}
                       <div className="flex justify-between text-gray-600 text-sm"><span>Platform Fee (2%)</span><span>₹{platformFee.toFixed(2)}</span></div>
 
                       <div className="flex justify-between font-bold text-lg border-t pt-2 mt-2"><span>Total Payable</span><span>₹{totalPayable.toFixed(2)}</span></div>
                     </div>
-                    <p className="text-sm text-gray-500 mt-2">A refundable deposit of ₹{bike.deposit} will be collected at pickup.</p>
+                    <p className="text-sm text-gray-500 mt-2">A deposit of ₹{bike.deposit} will be collected at pickup.</p>
 
                     {/* Payment Fee Notice */}
                     <div className="mt-4 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 p-4 rounded-xl">
@@ -626,7 +629,17 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
 
           {step === 1 && (
             <div className="bg-white p-8 rounded-xl shadow-md">
-              <h2 className="text-xl font-heading font-extrabold uppercase tracking-widest mb-6">Step 2: Rider Information</h2>
+              <div className="flex justify-between items-center mb-6">
+                <h2 className="text-xl font-heading font-extrabold uppercase tracking-widest">Step 2: Rider Information</h2>
+                <button
+                  type="button"
+                  onClick={() => setIsScannerOpen(true)}
+                  className="flex items-center gap-2 bg-primary text-white px-5 py-2.5 rounded-xl font-bold hover:bg-opacity-90 hover:shadow-md transition-all duration-300"
+                >
+                  <DocumentTextIcon className="w-5 h-5" />
+                  Auto-fill with Scan
+                </button>
+              </div>
 
               {/* Company Information Banner */}
               <div className="mb-8 bg-gradient-to-r from-primary to-secondary p-6 rounded-xl shadow-lg text-white">
@@ -1387,6 +1400,12 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
           </div>
         )
       }
+      {isScannerOpen && (
+        <DocumentScanner
+          onDataExtracted={handleScannerData}
+          onClose={() => setIsScannerOpen(false)}
+        />
+      )}
     </>
   );
 };

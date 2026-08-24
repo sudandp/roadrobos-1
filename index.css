@@ -84,6 +84,18 @@ input[type="checkbox"] {
     box-shadow: 0 10px 25px -3px rgba(0, 0, 0, 0.08);
 }
 
+/* Hide scrollbar utility */
+.scrollbar-hide::-webkit-scrollbar {
+    display: none;
+}
+
+.scrollbar-hide {
+    -ms-overflow-style: none;
+    /* IE and Edge */
+    scrollbar-width: none;
+    /* Firefox */
+}
+
 /* ==========================================================================
    Hero Riding Illusion & Cinematic Parallax Animation
    ========================================================================== */
@@ -134,4 +146,3 @@ input[type="checkbox"] {
 .animate-wind-flow {
     animation: windFlow 5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
-

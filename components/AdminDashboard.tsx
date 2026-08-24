@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { type AdminUser, type Bike, type Offer, type Enquiry, AvailabilityStatus, type Review, type Transaction, type Employee, type SiteContent, type Role, type Application } from '../types';
-import { CogIcon, LogoutIcon, PencilAltIcon, UsersIcon, ViewGridIcon, XIcon, MenuAlt2Icon, ClipboardListIcon, LocationMarkerIcon, TagIcon, MailIcon, TrashIcon, PlusIcon, StarIcon, CreditCardIcon, DocumentCheckIcon, DocumentDownloadIcon, ChartBarIcon } from './icons/Icons';
+import { type AdminUser, type Bike, type BikeUnit, type Offer, type Enquiry, AvailabilityStatus, type Review, type Transaction, type Employee, type SiteContent, type Role, type Application, type PickupLocation, type LocationStatus, type PickupLocationStatus } from '../types';
+import { CogIcon, LogoutIcon, PencilAltIcon, UsersIcon, ViewGridIcon, XIcon, MenuAlt2Icon, ClipboardListIcon, LocationMarkerIcon, TagIcon, MailIcon, TrashIcon, PlusIcon, StarIcon, CreditCardIcon, DocumentCheckIcon, DocumentDownloadIcon, ChartBarIcon, ShieldCheckIcon, EyeIcon, CheckCircleIcon, BanIcon } from './icons/Icons';
 import Card from './Card';
 import DateRangeFilter, { FilterParams } from './DateRangeFilter';
 import { adminRoles } from '../constants';
@@ -17,8 +17,8 @@ interface AdminDashboardProps {
     onLogout: () => void;
     bikes: Bike[];
     setBikes: React.Dispatch<React.SetStateAction<Bike[]>>;
-    locations: string[];
-    setLocations: React.Dispatch<React.SetStateAction<string[]>>;
+    locations: PickupLocation[];
+    setLocations: React.Dispatch<React.SetStateAction<PickupLocation[]>>;
     offers: Offer[];
     setOffers: React.Dispatch<React.SetStateAction<Offer[]>>;
     enquiries: Enquiry[];
@@ -35,12 +35,14 @@ interface AdminDashboardProps {
     setAdminUsers: React.Dispatch<React.SetStateAction<AdminUser[]>>;
     applications: Application[];
     setApplications: React.Dispatch<React.SetStateAction<Application[]>>;
+    bikeUnits: BikeUnit[];
+    setBikeUnits: React.Dispatch<React.SetStateAction<BikeUnit[]>>;
 }
 
 type AdminPanel = 'dashboard' | 'bookings' | 'fleet' | 'locations' | 'offers' | 'enquiries' | 'reviews' | 'transactions' | 'content' | 'users' | 'settings' | 'employees' | 'applications' | 'reports' | 'settlements';
 
 const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
-    const { user, onLogout, reviews, setReviews, bikes, setBikes, locations, setLocations, offers, setOffers, enquiries, setEnquiries, transactions, setTransactions, employees, setEmployees, siteContent, setSiteContent, adminUsers, setAdminUsers, applications, setApplications } = props;
+    const { user, onLogout, reviews, setReviews, bikes, setBikes, locations, setLocations, offers, setOffers, enquiries, setEnquiries, transactions, setTransactions, employees, setEmployees, siteContent, setSiteContent, adminUsers, setAdminUsers, applications, setApplications, bikeUnits, setBikeUnits } = props;
 
     // Restore active panel from localStorage or default to 'dashboard'
     const [activePanel, setActivePanel] = useState<AdminPanel>(() => {
@@ -61,14 +63,15 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
     const refreshData = async () => {
         setIsRefreshing(true);
         try {
-            const [bikesData, offersData, enquiriesData, reviewsData, employeesData, applicationsData, transactionsData] = await Promise.all([
+            const [bikesData, offersData, enquiriesData, reviewsData, employeesData, applicationsData, transactionsData, unitsData] = await Promise.all([
                 api.admin.getBikes(),
                 api.admin.getOffers(),
                 api.admin.getEnquiries(),
                 api.admin.getReviews(),
                 api.admin.getEmployees(),
                 api.admin.getApplications(),
-                api.admin.getTransactions()
+                api.admin.getTransactions(),
+                api.admin.getBikeUnits()
             ]);
 
             setBikes(bikesData);
@@ -78,6 +81,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
             setEmployees(employeesData);
             setApplications(applicationsData);
             setTransactions(transactionsData);
+            setBikeUnits(unitsData);
         } catch (error) {
             console.error('Error refreshing data:', error);
         } finally {
@@ -113,7 +117,6 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
         refreshData();
     }, []);
 
-
     // Distinct Modern Vector Icons for Flexy Design System
     const navGroups = [
         {
@@ -136,7 +139,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
                     label: 'Analytics & Reports', 
                     icon: (
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
                         </svg>
                     )
                 },
@@ -150,7 +153,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
                     label: 'All Bookings', 
                     icon: (
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
                         </svg>
                     )
                 },
@@ -161,7 +164,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <circle cx="5.5" cy="17.5" r="3.5" strokeWidth="2" />
                             <circle cx="18.5" cy="17.5" r="3.5" strokeWidth="2" />
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 6h-3l-2.5 5.5H5.5M12 17.5V11l4-5h3.5" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 6h-3l-2.5 5.5H5.5M12 17.5V11l4-5h3.5" />
                         </svg>
                     )
                 },
@@ -170,8 +173,8 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
                     label: 'Pickup Hubs', 
                     icon: (
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
                         </svg>
                     )
                 },
@@ -186,7 +189,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
                     icon: (
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <rect x="2" y="5" width="20" height="14" rx="3" strokeWidth="2" />
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2 10h20M6 15h4" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2 10h20M6 15h4" />
                         </svg>
                     )
                 },
@@ -195,7 +198,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
                     label: 'Settlements', 
                     icon: (
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
                         </svg>
                     )
                 },
@@ -209,7 +212,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
                     label: 'Promotions & Coupons', 
                     icon: (
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
                         </svg>
                     )
                 },
@@ -218,7 +221,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
                     label: 'Customer Enquiries', 
                     icon: (
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
                         </svg>
                     )
                 },
@@ -227,7 +230,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
                     label: 'Partner Applications', 
                     icon: (
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                         </svg>
                     )
                 },
@@ -236,7 +239,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
                     label: 'Customer Reviews', 
                     icon: (
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
                         </svg>
                     )
                 },
@@ -250,7 +253,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
                     label: 'Admin Roles & Users', 
                     icon: (
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12a4 4 0 100-8 4 4 0 000 8zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4zm9-2a3 3 0 100-6 3 3 0 000 6zm0 2c-.67 0-1.35.08-2 .24 1.25.9 2 2.15 2 3.76v2h6v-2c0-2.2-3.8-4-6-4z" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12a4 4 0 100-8 4 4 0 000 8zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4zm9-2a3 3 0 100-6 3 3 0 000 6zm0 2c-.67 0-1.35.08-2 .24 1.25.9 2 2.15 2 3.76v2h6v-2c0-2.2-3.8-4-6-4z" />
                         </svg>
                     )
                 },
@@ -259,7 +262,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
                     label: 'Employee Directory', 
                     icon: (
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 6H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V8a2 2 0 00-2-2h-5m-4 0V5a2 2 0 114 0v1m-4 0a2 2 0 104 0m-5 8a2 2 0 100-4 2 2 0 000 4zm0 0c1.306 0 2.417.835 2.83 2H9.17A3.001 3.001 0 0112 14z" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V8a2 2 0 00-2-2h-5m-4 0V5a2 2 0 114 0v1m-4 0a2 2 0 104 0m-5 8a2 2 0 100-4 2 2 0 000 4zm0 0c1.306 0 2.417.835 2.83 2H9.17A3.001 3.001 0 0112 14z" />
                         </svg>
                     )
                 },
@@ -268,7 +271,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
                     label: 'Page Content', 
                     icon: (
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
                         </svg>
                     )
                 },
@@ -277,8 +280,8 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
                     label: 'Site Configuration', 
                     icon: (
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                         </svg>
                     )
                 },
@@ -294,8 +297,8 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
     const renderPanel = () => {
         switch (activePanel) {
             case 'bookings': return <BookingManagementPanel />;
-            case 'fleet': return <BikeManagementPanel fleet={bikes} setFleet={setBikes} />;
-            case 'locations': return <LocationManagementPanel locations={locations} setLocations={setLocations} />;
+            case 'fleet': return <BikeManagementPanel fleet={bikes} setFleet={setBikes} bikeUnits={bikeUnits} />;
+            case 'locations': return <LocationManagementPanel locations={locations} setLocations={setLocations} bikeUnits={bikeUnits} />;
             case 'offers': return <OfferManagementPanel offers={offers} setOffers={setOffers} />;
             case 'enquiries': return <EnquiryManagementPanel enquiries={enquiries} setEnquiries={setEnquiries} />;
             case 'reviews': return <ReviewManagementPanel reviews={reviews} setReviews={setReviews} />;
@@ -396,7 +399,6 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
                     </div>
                 ))}
             </nav>
-
             {/* User Profile & Logout Bottom Card */}
             <div className={`border-t border-[#EAEFF4] bg-[#F8FAFC] transition-all duration-300 ${isSidebarCollapsed ? 'p-3 text-center' : 'p-4'}`}>
                 {!isSidebarCollapsed ? (
@@ -978,6 +980,7 @@ const DashboardHomePanel: React.FC<{
                     </div>
                 </div>
             </div>
+
         </div>
     );
 };
@@ -988,7 +991,8 @@ const BikeFormModal: React.FC<{ bike: Bike | null; onSave: (bikeData: Bike) => v
     const [formData, setFormData] = useState<Partial<Bike>>(bike || {
         name: '', type: 'Scooter', availability: 'Available', specs: { cc: '', transmission: 'Automatic' },
         price: { hour: 0, day: 0, week: 0, month: 0 }, deposit: 0,
-        images: ['', '', ''], kmLimit: { hour: 0, day: 0, week: 0, month: 0 }, excessKmCharge: 0, minBookingDur: { hour: 0, day: 0 }
+        images: ['', '', ''], kmLimit: { hour: 0, day: 0, week: 0, month: 0 }, excessKmCharge: 0, minBookingDur: { hour: 0, day: 0 },
+        colorVariants: []
     });
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
@@ -1015,34 +1019,87 @@ const BikeFormModal: React.FC<{ bike: Bike | null; onSave: (bikeData: Bike) => v
         onSave(formData as Bike);
     };
 
-    const inputClass = "w-full p-2 bg-white border border-input rounded-lg mt-1 focus:outline-none focus:ring-2 focus:ring-secondary/50 focus:border-input-focus";
+    const inputClass = "w-full p-2.5 bg-gray-50 border border-gray-100 rounded-xl mt-1 focus:outline-none focus:ring-2 focus:ring-secondary/20 focus:border-secondary transition-all text-sm font-medium";
 
     return (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-            <Card className="w-full max-w-2xl flex flex-col">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+            <Card className="w-full max-w-2xl flex flex-col shadow-2xl rounded-[32px] overflow-hidden border-none">
                 <form onSubmit={handleSubmit}>
-                    <div className="p-6 border-b flex justify-between items-center">
-                        <h2 className="text-xl font-bold">{bike ? 'Edit' : 'Add'} Bike</h2>
-                        <button type="button" onClick={onClose}><XIcon className="w-6 h-6" /></button>
-                    </div>
-                    <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            <div><label>Name</label><input type="text" name="name" value={formData.name} onChange={handleChange} className={inputClass} /></div>
-                            <div><label>Type</label><select name="type" value={formData.type} onChange={handleChange} className={`${inputClass} bg-white`}><option>Scooter</option><option>Geared</option><option>Electric</option><option>Superbike</option></select></div>
-                            <div><label>CC / Range</label><input type="text" name="specs.cc" value={formData.specs?.cc} onChange={handleChange} className={inputClass} /></div>
-                            <div><label>Transmission</label><select name="specs.transmission" value={formData.specs?.transmission} onChange={handleChange} className={`${inputClass} bg-white`}><option>Automatic</option><option>Manual</option></select></div>
-                            <div><label>Day Rate (₹)</label><input type="number" name="price.day" value={formData.price?.day} onChange={handleChange} className={inputClass} /></div>
-                            <div><label>Hour Rate (₹)</label><input type="number" name="price.hour" value={formData.price?.hour} onChange={handleChange} className={inputClass} /></div>
-                            <div><label>Deposit (₹)</label><input type="number" name="deposit" value={formData.deposit} onChange={handleChange} className={inputClass} /></div>
-                            <div><label>Availability</label><select name="availability" value={formData.availability} onChange={handleChange} className={`${inputClass} bg-white`}><option>Available</option><option>Limited</option><option>Coming Soon</option></select></div>
+                    <div className="p-8 border-b border-gray-50 flex justify-between items-center bg-white">
+                        <div>
+                            <h2 className="text-2xl font-black text-text-body tracking-tight uppercase italic leading-none">{bike ? 'Edit' : 'Create'} Model Variant</h2>
+                            <p className="text-[10px] font-black text-gray-400 uppercase tracking-[0.2em] mt-2">Master Inventory Data</p>
                         </div>
-                        <div><label>Image URL 1</label><input type="text" name="images.0" value={formData.images?.[0]} onChange={handleChange} className={inputClass} /></div>
-                        <div><label>Image URL 2</label><input type="text" name="images.1" value={formData.images?.[1]} onChange={handleChange} className={inputClass} /></div>
-                        <div><label>Image URL 3</label><input type="text" name="images.2" value={formData.images?.[2]} onChange={handleChange} className={inputClass} /></div>
+                        <button type="button" onClick={onClose} className="p-2 hover:bg-gray-100 rounded-full transition-colors"><XIcon className="w-6 h-6 text-gray-400" /></button>
                     </div>
-                    <div className="p-4 bg-gray-50 flex justify-end gap-4">
-                        <button type="button" onClick={onClose} className="border border-gray-300 font-semibold py-2 px-4 rounded-lg">Cancel</button>
-                        <button type="submit" className="bg-secondary text-white font-semibold py-2 px-4 rounded-lg">Save Bike</button>
+                    <div className="p-6 sm:p-8 space-y-6 max-h-[65vh] overflow-y-auto overflow-x-hidden bg-white custom-scrollbar">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div><label className="text-[10px] font-black uppercase tracking-widest ml-1">Name</label><input type="text" name="name" value={formData.name} onChange={handleChange} className={inputClass} placeholder="e.g. Eeva G1" /></div>
+                            <div><label className="text-[10px] font-black uppercase tracking-widest ml-1">Type</label><select name="type" value={formData.type} onChange={handleChange} className={`${inputClass} bg-gray-50`}><option>Scooter</option><option>Geared</option><option>Electric</option><option>Superbike</option></select></div>
+                            <div><label className="text-[10px] font-black uppercase tracking-widest ml-1">CC / Range</label><input type="text" name="specs.cc" value={formData.specs?.cc} onChange={handleChange} className={inputClass} placeholder="e.g. 100km Range" /></div>
+                            <div><label className="text-[10px] font-black uppercase tracking-widest ml-1">Transmission</label><select name="specs.transmission" value={formData.specs?.transmission} onChange={handleChange} className={`${inputClass} bg-gray-50`}><option>Automatic</option><option>Manual</option></select></div>
+                            <div><label className="text-[10px] font-black uppercase tracking-widest ml-1">Day Rate (₹)</label><input type="number" name="price.day" value={formData.price?.day} onChange={handleChange} className={inputClass} /></div>
+                            <div><label className="text-[10px] font-black uppercase tracking-widest ml-1">Hour Rate (₹)</label><input type="number" name="price.hour" value={formData.price?.hour} onChange={handleChange} className={inputClass} /></div>
+                            <div><label className="text-[10px] font-black uppercase tracking-widest ml-1">Deposit (₹)</label><input type="number" name="deposit" value={formData.deposit} onChange={handleChange} className={inputClass} /></div>
+                            <div><label className="text-[10px] font-black uppercase tracking-widest ml-1">Availability</label><select name="availability" value={formData.availability} onChange={handleChange} className={`${inputClass} bg-gray-50`}><option>Available</option><option>Limited</option><option>Coming Soon</option></select></div>
+                        </div>
+                        <div className="pt-4 space-y-4">
+                            <label className="text-[11px] font-black text-primary uppercase tracking-[0.2em] block">Asset Media</label>
+                            <div className="grid grid-cols-1 gap-3">
+                                <input type="text" name="images.0" value={formData.images?.[0]} onChange={handleChange} className={inputClass} placeholder="Primary Image URL" />
+                                <input type="text" name="images.1" value={formData.images?.[1]} onChange={handleChange} className={inputClass} placeholder="Secondary Image URL" />
+                                <input type="text" name="images.2" value={formData.images?.[2]} onChange={handleChange} className={inputClass} placeholder="Thumbnail/Icon URL" />
+                            </div>
+                        </div>
+
+                        <div className="pt-6 border-t border-gray-50">
+                            <label className="text-[11px] font-black text-secondary uppercase tracking-[0.2em] block mb-4">Color Palette</label>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                {(formData.colorVariants || []).map((cv, idx) => (
+                                    <div key={idx} className="flex gap-2 items-center bg-gray-50 p-2 rounded-xl group/color">
+                                        <div className="w-8 h-8 rounded-lg shadow-inner shrink-0" style={{ backgroundColor: cv.colorName.toLowerCase() || '#eee' }} />
+                                        <input
+                                            placeholder="Color Name"
+                                            value={cv.colorName}
+                                            onChange={(e) => {
+                                                const newVariants = [...(formData.colorVariants || [])];
+                                                newVariants[idx].colorName = e.target.value;
+                                                setFormData(prev => ({ ...prev, colorVariants: newVariants }));
+                                            }}
+                                            className="bg-transparent border-none text-xs font-bold w-full focus:ring-0 min-w-0"
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setFormData(prev => ({
+                                                    ...prev,
+                                                    colorVariants: prev.colorVariants?.filter((_, i) => i !== idx)
+                                                }));
+                                            }}
+                                            className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all"
+                                        >
+                                            <XIcon className="w-4 h-4" />
+                                        </button>
+                                    </div>
+                                ))}
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setFormData(prev => ({
+                                            ...prev,
+                                            colorVariants: [...(prev.colorVariants || []), { colorName: '', imageUrl: '' }]
+                                        }));
+                                    }}
+                                    className="border-2 border-dashed border-gray-100 text-[10px] font-black text-secondary uppercase tracking-widest hover:border-secondary/30 hover:bg-secondary/5 p-4 rounded-xl transition-all flex items-center justify-center gap-2"
+                                >
+                                    <PlusIcon className="w-4 h-4" /> Add Color
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    <div className="p-6 bg-gray-50 flex justify-end gap-3">
+                        <button type="button" onClick={onClose} className="bg-white text-gray-500 font-bold py-3 px-8 rounded-xl text-xs uppercase tracking-widest hover:bg-gray-100 transition-all">Cancel</button>
+                        <button type="submit" className="bg-secondary text-white font-bold py-3 px-8 rounded-xl text-xs uppercase tracking-widest shadow-lg shadow-secondary/20 hover:bg-secondary-light transition-all active:scale-95">Save Changes</button>
                     </div>
                 </form>
             </Card>
@@ -1050,7 +1107,7 @@ const BikeFormModal: React.FC<{ bike: Bike | null; onSave: (bikeData: Bike) => v
     );
 };
 
-const BikeManagementPanel: React.FC<{ fleet: Bike[]; setFleet: React.Dispatch<React.SetStateAction<Bike[]>> }> = ({ fleet, setFleet }) => {
+const BikeManagementPanel: React.FC<{ fleet: Bike[]; setFleet: React.Dispatch<React.SetStateAction<Bike[]>>; bikeUnits: BikeUnit[] }> = ({ fleet, setFleet, bikeUnits }) => {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingBike, setEditingBike] = useState<Bike | null>(null);
 
@@ -1058,6 +1115,13 @@ const BikeManagementPanel: React.FC<{ fleet: Bike[]; setFleet: React.Dispatch<Re
     const handleEdit = (bike: Bike) => { setEditingBike(bike); setIsModalOpen(true); };
     const handleDelete = async (id: number) => {
         if (window.confirm('Are you sure you want to delete this bike?')) {
+            const allUnits = await api.admin.getBikeUnits();
+            const associatedUnits = allUnits.filter((u: any) => Number(u.bike_id) === Number(id));
+
+            for (const unit of associatedUnits) {
+                await api.admin.deleteBikeUnit(unit.id);
+            }
+
             await api.admin.deleteBike(id);
             setFleet(currentFleet => currentFleet.filter(b => b.id !== id));
         }
@@ -1077,38 +1141,77 @@ const BikeManagementPanel: React.FC<{ fleet: Bike[]; setFleet: React.Dispatch<Re
         <div>
             <div className="flex justify-between items-center mb-6">
                 <div>
-                    <h1 className="text-3xl font-bold">Bike Fleet</h1>
-                    <p className="text-gray-600 mt-1">Manage all bikes available for rent.</p>
+                    <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Vehicle Catalog</h1>
+                    <p className="text-gray-600 mt-1">Define bike variants and master data.</p>
                 </div>
-                <button onClick={handleAdd} className="bg-secondary text-white font-semibold py-2 px-4 rounded-lg flex items-center gap-2">
-                    <PlusIcon className="w-5 h-5" /> Add Bike
+                <button
+                    onClick={handleAdd}
+                    className="bg-secondary text-white font-bold py-3 px-6 rounded-xl flex items-center gap-2 shadow-lg shadow-secondary/20 hover:bg-secondary-light transition-all active:scale-95 text-xs uppercase tracking-widest whitespace-nowrap"
+                >
+                    <PlusIcon className="w-5 h-5" /> New Variant
                 </button>
             </div>
 
-            {/* Mobile Card View */}
-            <div className="md:hidden space-y-4">
+            {/* Mobile Card View (optimized) */}
+            <div className="lg:hidden grid grid-cols-1 sm:grid-cols-2 gap-6">
                 {fleet.map(bike => (
-                    <Card key={bike.id} className="p-4 space-y-3">
-                        <div className="flex justify-between items-start">
-                            <div className="flex items-center">
-                                <img className="h-12 w-16 object-cover rounded-md bg-gray-100" src={bike.images[0]} alt={bike.name} />
-                                <div className="ml-4">
-                                    <div className="font-medium text-text-body">{bike.name}</div>
-                                    <div className="text-text-muted text-xs">{bike.specs.cc}</div>
+                    <Card key={bike.id} className="p-0 overflow-hidden group hover:shadow-2xl transition-all duration-500 border-none bg-white relative rounded-[28px]">
+                        <div className="absolute inset-0 bg-gradient-to-br from-primary/5 via-transparent to-primary/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+
+                        <div className="h-44 bg-gray-50 flex items-center justify-center p-8 relative overflow-hidden">
+                            <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,theme(colors.gray.200)_0%,transparent_70%)] opacity-30" />
+                            <img className="h-full w-full object-contain drop-shadow-2xl group-hover:scale-110 transition-transform duration-700 relative z-10" src={bike.images[0]} alt={bike.name} />
+                            <div className="absolute top-4 right-4 flex flex-wrap gap-1.5 max-w-[100px] justify-end">
+                                {(bike.colorVariants || []).map((cv, i) => (
+                                    <div key={i} className="w-4 h-4 rounded-full border-2 border-white shadow-md" title={cv.colorName} style={{ backgroundColor: cv.colorName.toLowerCase() || '#ccc' }} />
+                                ))}
+                            </div>
+                        </div>
+
+                        <div className="p-6 flex flex-col gap-6 relative z-10">
+                            <div className="flex justify-between items-start">
+                                <div>
+                                    <h3 className="text-2xl font-black text-[#0A2540] tracking-tight uppercase italic leading-none mb-2">{bike.name}</h3>
+                                    <p className="text-[10px] font-black text-gray-400 uppercase tracking-[0.2em]">{bike.specs.cc} &bull; {bike.type}</p>
+                                </div>
+                                <span className={`px-3 py-1 text-[9px] font-black rounded-lg border-2 uppercase tracking-widest ${bike.availability === 'Available' ? 'border-emerald-100 bg-emerald-50 text-emerald-600' :
+                                    bike.availability === 'Limited' ? 'border-amber-100 bg-amber-50 text-amber-600' : 'border-blue-100 bg-blue-50 text-blue-600'
+                                    }`}>{bike.availability}</span>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-6 py-4 border-y border-gray-50">
+                                <div>
+                                    <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Base Day Rate</span>
+                                    <span className="text-lg font-black text-[#0A2540] italic tracking-tighter">₹{bike.price.day}</span>
+                                </div>
+                                <div>
+                                    <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Security Deposit</span>
+                                    <span className="text-lg font-black text-[#0A2540] italic tracking-tighter">₹{bike.deposit}</span>
                                 </div>
                             </div>
-                            <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${bike.availability === 'Available' ? 'bg-green-100 text-green-800' :
-                                bike.availability === 'Limited' ? 'bg-yellow-100 text-yellow-800' : 'bg-blue-100 text-blue-800'
-                                }`}>{bike.availability}</span>
-                        </div>
-                        <div className="border-t border-card pt-2 space-y-1 text-sm">
-                            <div className="flex justify-between"><span className="text-text-muted">Type:</span><span className="font-medium text-text-body">{bike.type}</span></div>
-                            <div className="flex justify-between"><span className="text-text-muted">Rate (Day):</span><span className="font-medium text-text-body">₹{bike.price.day}</span></div>
-                            <div className="flex justify-between"><span className="text-text-muted">Deposit:</span><span className="font-medium text-text-body">₹{bike.deposit}</span></div>
-                        </div>
-                        <div className="pt-2 border-t border-card flex justify-end gap-4">
-                            <button onClick={() => handleEdit(bike)} className="text-primary hover:underline font-medium text-sm">Edit</button>
-                            <button onClick={() => handleDelete(bike.id)} className="text-error hover:underline font-medium text-sm">Delete</button>
+
+                            <div className="space-y-3">
+                                <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest block">Operational Metrics</span>
+                                <div className="grid grid-cols-3 gap-3">
+                                    <div className="bg-gray-50 rounded-2xl p-3 flex flex-col items-center">
+                                        <span className="text-[8px] font-black text-primary uppercase tracking-widest mb-1">Total</span>
+                                        <span className="text-base font-black text-primary">{bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id)).length}</span>
+                                    </div>
+                                    <div className="bg-emerald-50 rounded-2xl p-3 flex flex-col items-center">
+                                        <span className="text-[8px] font-black text-emerald-600 uppercase tracking-widest mb-1">Ready</span>
+                                        <span className="text-base font-black text-emerald-600">{bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id) && u.status === 'Ready').length}</span>
+                                    </div>
+                                    <div className="bg-red-50 rounded-2xl p-3 flex flex-col items-center">
+                                        <span className="text-[8px] font-black text-error uppercase tracking-widest mb-1">Active</span>
+                                        <span className="text-base font-black text-error">{bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id) && u.status === 'Rented').length}</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="flex gap-3 pt-2">
+                                <button onClick={() => handleEdit(bike)} className="flex-1 bg-primary text-white text-[10px] font-black uppercase tracking-widest py-3.5 rounded-xl hover:bg-black transition-all shadow-md shadow-primary/10">Configure Asset</button>
+                                <button onClick={() => handleDelete(bike.id)} className="p-3.5 text-error bg-red-50 rounded-xl hover:bg-red-100 transition-colors"><TrashIcon className="w-5 h-5" /></button>
+                            </div>
                         </div>
                     </Card>
                 ))}
@@ -1121,42 +1224,70 @@ const BikeManagementPanel: React.FC<{ fleet: Bike[]; setFleet: React.Dispatch<Re
                         <table className="min-w-full text-sm divide-y divide-card">
                             <thead className="bg-gray-50/50">
                                 <tr>
-                                    <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Bike</th>
-                                    <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Type</th>
-                                    <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Rates</th>
-                                    <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Deposit</th>
-                                    <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Status</th>
-                                    <th scope="col" className="px-6 py-3 text-right text-xs font-semibold text-text-muted uppercase tracking-wider">Actions</th>
+                                    <th scope="col" className="px-3 py-3 text-left text-[11px] font-black text-text-muted uppercase tracking-widest">Model</th>
+                                    <th scope="col" className="px-2 py-3 text-center text-[11px] font-black text-text-muted uppercase tracking-widest whitespace-nowrap">Type</th>
+                                    <th scope="col" className="px-2 py-3 text-center text-[11px] font-black text-text-muted uppercase tracking-widest whitespace-nowrap">Rental Rate</th>
+                                    <th scope="col" className="px-2 py-3 text-center text-[11px] font-black text-text-muted uppercase tracking-widest whitespace-nowrap">Deposit</th>
+                                    <th scope="col" className="px-2 py-3 text-center text-[11px] font-black text-text-muted uppercase tracking-widest whitespace-nowrap">Inventory</th>
+                                    <th scope="col" className="px-2 py-3 text-center text-[11px] font-black text-text-muted uppercase tracking-widest whitespace-nowrap">Status</th>
+                                    <th scope="col" className="px-3 py-3 text-right text-[11px] font-black text-text-muted uppercase tracking-widest"></th>
                                 </tr>
                             </thead>
-                            <tbody className="bg-white divide-y divide-card">
+                            <tbody className="divide-y divide-gray-50">
                                 {fleet.map(bike => (
                                     <tr key={bike.id}>
-                                        <td className="px-6 py-4 whitespace-nowrap">
+                                        <td className="px-3 py-3 whitespace-nowrap">
                                             <div className="flex items-center">
-                                                <div className="flex-shrink-0 h-12 w-16">
-                                                    <img className="h-12 w-16 object-cover rounded-md bg-gray-100" src={bike.images[0]} alt={bike.name} />
+                                                <div className="flex-shrink-0 h-9 w-12">
+                                                    <img className="h-9 w-12 object-cover rounded shadow-sm bg-gray-100" src={bike.images[0]} alt={bike.name} />
                                                 </div>
-                                                <div className="ml-4">
-                                                    <div className="font-medium text-text-body">{bike.name}</div>
-                                                    <div className="text-text-muted text-xs">{bike.specs.cc}</div>
+                                                <div className="ml-2.5">
+                                                    <div className="text-sm font-black text-text-body italic tracking-tighter leading-none mb-0.5">{bike.name}</div>
+                                                    <div className="flex items-center gap-1.5 leading-none">
+                                                        <div className="flex -space-x-1">
+                                                            {(bike.colorVariants || []).slice(0, 3).map((cv, i) => (
+                                                                <div key={i} className="w-2 h-2 rounded-full border border-white shadow-sm" style={{ backgroundColor: cv.colorName.toLowerCase() || '#eee' }} />
+                                                            ))}
+                                                        </div>
+                                                        <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">{bike.specs.cc}</span>
+                                                    </div>
                                                 </div>
                                             </div>
                                         </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-text-muted">{bike.type}</td>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <div className="text-text-body font-medium">₹{bike.price.day} / day</div>
-                                            <div className="text-text-muted text-xs">₹{bike.price.hour} / hr</div>
+                                        <td className="px-2 py-3 whitespace-nowrap text-center text-text-muted font-bold text-xs">{bike.type}</td>
+                                        <td className="px-2 py-3 whitespace-nowrap text-center">
+                                            <div className="text-text-body font-black italic tracking-tighter leading-none text-sm">₹{bike.price.day}</div>
+                                            <div className="text-[9px] text-gray-400 font-bold mt-0.5 tracking-tighter">₹{bike.price.hour}/HR</div>
                                         </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-text-muted">₹{bike.deposit}</td>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${bike.availability === 'Available' ? 'bg-green-100 text-green-800' :
-                                                bike.availability === 'Limited' ? 'bg-yellow-100 text-yellow-800' : 'bg-blue-100 text-blue-800'
+                                        <td className="px-2 py-3 whitespace-nowrap text-center text-text-muted font-bold text-xs">₹{bike.deposit}</td>
+                                        <td className="px-2 py-3 whitespace-nowrap text-center">
+                                            <div className="flex items-center justify-center gap-1.5">
+                                                <div className="flex flex-col items-center">
+                                                    <span className="text-[9px] font-black text-primary leading-none">{bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id)).length}</span>
+                                                    <span className="text-[7px] font-black text-gray-400 uppercase tracking-tighter">TTL</span>
+                                                </div>
+                                                <div className="w-[1px] h-3 bg-gray-100" />
+                                                <div className="flex flex-col items-center">
+                                                    <span className="text-[9px] font-black text-emerald-600 leading-none">{bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id) && u.status === 'Ready').length}</span>
+                                                    <span className="text-[7px] font-black text-gray-400 uppercase tracking-tighter">RDY</span>
+                                                </div>
+                                                <div className="w-[1px] h-3 bg-gray-100" />
+                                                <div className="flex flex-col items-center">
+                                                    <span className="text-[9px] font-black text-error leading-none">{bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id) && u.status === 'Rented').length}</span>
+                                                    <span className="text-[7px] font-black text-gray-400 uppercase tracking-tighter">ACT</span>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td className="px-2 py-3 whitespace-nowrap text-center">
+                                            <span className={`px-2 inline-flex text-[8px] font-black leading-4 rounded-md border-2 uppercase tracking-widest ${bike.availability === 'Available' ? 'bg-emerald-50 text-emerald-600 border-emerald-100/50' :
+                                                bike.availability === 'Limited' ? 'bg-amber-50 text-amber-600 border-amber-100/50' : 'bg-blue-50 text-blue-600 border-blue-100/50'
                                                 }`}>{bike.availability}</span>
                                         </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-right font-medium space-x-4">
-                                            <button onClick={() => handleEdit(bike)} className="text-primary hover:underline">Edit</button>
-                                            <button onClick={() => handleDelete(bike.id)} className="text-error hover:underline">Delete</button>
+                                        <td className="px-3 py-3 whitespace-nowrap text-right">
+                                            <div className="flex justify-end gap-0.5">
+                                                <button onClick={() => handleEdit(bike)} className="p-1.5 text-primary hover:bg-primary/5 rounded-lg transition-all" title="Edit Model"><PencilAltIcon className="w-4 h-4" /></button>
+                                                <button onClick={() => handleDelete(bike.id)} className="p-1.5 text-error hover:bg-red-50 rounded-lg transition-all" title="Delete Model"><TrashIcon className="w-4 h-4" /></button>
+                                            </div>
                                         </td>
                                     </tr>
                                 ))}
@@ -1170,67 +1301,141 @@ const BikeManagementPanel: React.FC<{ fleet: Bike[]; setFleet: React.Dispatch<Re
     );
 };
 
-const LocationFormModal: React.FC<{ locationName: string | null, onSave: (name: string, originalName?: string) => void, onClose: () => void }> = ({ locationName, onSave, onClose }) => {
-    const [name, setName] = useState(locationName || '');
+const LocationFormModal: React.FC<{ location: PickupLocation | null, onSave: (location: PickupLocation, originalName?: string) => void, onClose: () => void }> = ({ location, onSave, onClose }) => {
+    const [name, setName] = useState(location?.name || '');
+    const [status, setStatus] = useState<PickupLocationStatus>(location?.status || 'active');
+
+    const inputClass = "w-full p-2.5 bg-gray-50 border border-gray-100 rounded-xl mt-1 focus:outline-none focus:ring-2 focus:ring-secondary/20 focus:border-secondary transition-all text-sm font-medium";
+
     return (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-            <Card className="w-full max-w-md">
-                <form onSubmit={(e) => { e.preventDefault(); onSave(name, locationName || undefined); }}>
-                    <div className="p-6 border-b flex justify-between items-center"><h2 className="text-xl font-bold">{locationName ? 'Edit' : 'Add'} Location</h2><button type="button" onClick={onClose}><XIcon className="w-6 h-6" /></button></div>
-                    <div className="p-6"><label>Location Name</label><input type="text" value={name} onChange={e => setName(e.target.value)} className="w-full p-2 bg-white border border-input rounded-lg mt-1 focus:outline-none focus:ring-2 focus:ring-secondary/50 focus:border-input-focus" /></div>
-                    <div className="p-4 bg-gray-50 flex justify-end gap-4"><button type="button" onClick={onClose} className="border border-gray-300 font-semibold py-2 px-4 rounded-lg">Cancel</button><button type="submit" className="bg-secondary text-white font-semibold py-2 px-4 rounded-lg">Save</button></div>
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+            <Card className="w-full max-w-md shadow-2xl rounded-[32px] overflow-hidden border-none">
+                <form onSubmit={(e) => { e.preventDefault(); onSave({ name, status }, location?.name || undefined); }}>
+                    <div className="p-8 border-b border-gray-50 flex justify-between items-center bg-white">
+                        <div>
+                            <h2 className="text-2xl font-black text-text-body tracking-tight uppercase italic leading-none">{location ? 'Edit' : 'Add'} Location</h2>
+                            <p className="text-[10px] font-black text-gray-400 uppercase tracking-[0.2em] mt-2">Operational Hub Registry</p>
+                        </div>
+                        <button type="button" onClick={onClose} className="p-2 hover:bg-gray-100 rounded-full transition-colors"><XIcon className="w-6 h-6 text-gray-400" /></button>
+                    </div>
+                    <div className="p-6 sm:p-8 space-y-6 bg-white overflow-x-hidden">
+                        <div>
+                            <label className="text-[10px] font-black uppercase tracking-widest ml-1">Location Name</label>
+                            <input type="text" value={name} onChange={e => setName(e.target.value)} className={inputClass} placeholder="e.g. MG Road Hub" />
+                        </div>
+                        <div>
+                            <label className="text-[10px] font-black uppercase tracking-widest ml-1">Live Status</label>
+                            <select value={status} onChange={e => setStatus(e.target.value as LocationStatus)} className={inputClass}>
+                                <option value="active">Active (Full Service)</option>
+                                <option value="busy">Busy (Limited Slots)</option>
+                                <option value="unavailable">Unavailable (Temporarily Closed)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div className="p-6 bg-gray-50 flex justify-end gap-3">
+                        <button type="button" onClick={onClose} className="bg-white text-gray-400 font-bold py-3 px-8 rounded-xl text-xs uppercase tracking-widest hover:bg-gray-100 transition-all">Cancel</button>
+                        <button type="submit" className="bg-secondary text-white font-bold py-3 px-8 rounded-xl text-xs uppercase tracking-widest shadow-lg shadow-secondary/20 hover:bg-secondary-light transition-all active:scale-95">Save Location</button>
+                    </div>
                 </form>
             </Card>
         </div>
-    )
-}
+    );
+};
 
-const LocationManagementPanel: React.FC<{ locations: string[]; setLocations: React.Dispatch<React.SetStateAction<string[]>> }> = ({ locations, setLocations }) => {
+const LocationManagementPanel: React.FC<{ locations: PickupLocation[]; setLocations: React.Dispatch<React.SetStateAction<PickupLocation[]>>, bikeUnits: BikeUnit[] }> = ({ locations, setLocations, bikeUnits }) => {
     const [isModalOpen, setIsModalOpen] = useState(false);
-    const [editingLocation, setEditingLocation] = useState<string | null>(null);
+    const [editingLocation, setEditingLocation] = useState<PickupLocation | null>(null);
 
     const handleAdd = () => { setEditingLocation(null); setIsModalOpen(true); };
-    const handleEdit = (loc: string) => { setEditingLocation(loc); setIsModalOpen(true); };
-    const handleDelete = async (loc: string) => {
-        if (window.confirm('Are you sure you want to delete this location?')) {
-            await api.admin.deleteLocation(loc);
-            setLocations(currentLocations => currentLocations.filter(l => l !== loc));
+    const handleEdit = (loc: PickupLocation) => { setEditingLocation(loc); setIsModalOpen(true); };
+    const handleDelete = async (locName: string) => {
+        if (window.confirm('Are you sure you want to retire this location node?')) {
+            await api.admin.deleteLocation(locName);
+            setLocations(currentLocations => currentLocations.filter(l => l.name !== locName));
         }
     };
-    const handleSave = async (newName: string, originalName?: string) => {
-        if (originalName) {
-            await api.admin.updateLocation(originalName, newName);
-            setLocations(prev => prev.map(l => l === originalName ? newName : l));
-        } else {
-            await api.admin.createLocation(newName);
-            setLocations(prev => [...prev, newName]);
+    const handleSave = async (location: PickupLocation, originalName?: string) => {
+        try {
+            if (originalName) {
+                await api.admin.updateLocation(originalName, location.name);
+                setLocations(prev => prev.map(l => l.name === originalName ? location : l));
+            } else {
+                await api.admin.createLocation(location.name);
+                setLocations(prev => [...prev, location]);
+            }
+            setIsModalOpen(false);
+        } catch (error: any) {
+            console.error('Failed to save location', error);
+            if (error?.message?.includes('unique constraint') || error?.status === 409) {
+                alert('This location name already exists. Please use a unique name.');
+            } else {
+                alert('Failed to save location. Please try again.');
+            }
         }
-        setIsModalOpen(false);
     };
 
     return (
-        <div>
-            <div className="flex justify-between items-center mb-6">
+        <div className="animate-fade-in">
+            <div className="flex justify-between items-end mb-8">
                 <div>
-                    <h1 className="text-3xl font-bold">Pickup Locations</h1>
-                    <p className="text-gray-600 mt-1">Manage pickup and drop-off points.</p>
+                    <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Pickup Hubs</h1>
+                    <p className="text-gray-500 mt-2 text-sm font-medium">Coordinate logistics nodes and fleet distribution.</p>
                 </div>
-                <button onClick={handleAdd} className="bg-secondary text-white font-semibold py-2 px-4 rounded-lg flex items-center gap-2"><PlusIcon className="w-5 h-5" /> Add Location</button>
+                <button
+                    onClick={handleAdd}
+                    className="bg-secondary text-white font-black py-3 px-6 rounded-xl flex items-center gap-2 shadow-lg shadow-secondary/20 hover:bg-secondary-light transition-all active:scale-95 text-[10px] uppercase tracking-[0.2em]"
+                >
+                    <PlusIcon className="w-4 h-4" /> Initialize Node
+                </button>
             </div>
-            <Card className="p-6">
-                <ul className="space-y-3">
-                    {locations.map(location => (
-                        <li key={location.name} className="flex justify-between items-center p-3 bg-accent rounded-lg">
-                            <span className="font-medium">{location.name}</span>
-                            <div className="space-x-4">
-                                <button onClick={() => handleEdit(location.name)} className="text-primary hover:underline text-sm font-medium">Edit</button>
-                                <button onClick={() => handleDelete(location.name)} className="text-error hover:underline text-sm font-medium">Delete</button>
-                            </div>
-                        </li>
-                    ))}
-                </ul>
+            <Card className="overflow-hidden border border-gray-100 shadow-premium">
+                <div className="overflow-x-auto">
+                    <table className="min-w-full text-sm divide-y divide-gray-100">
+                        <thead className="bg-gray-50/50">
+                            <tr>
+                                <th className="px-5 py-4 text-left text-[11px] font-black text-text-muted uppercase tracking-[0.15em]">Hub Node</th>
+                                <th className="px-4 py-4 text-center text-[11px] font-black text-text-muted uppercase tracking-[0.15em]">Status</th>
+                                <th className="px-5 py-4 text-right text-[11px] font-black text-text-muted uppercase tracking-[0.15em]">Ops</th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-50 bg-white">
+                            {locations.map((location, idx) => {
+                                return (
+                                    <tr key={location.name} className="hover:bg-gray-50/30 transition-colors group">
+                                        <td className="px-5 py-4 whitespace-nowrap">
+                                            <div className="flex items-center gap-4">
+                                                <div className={`w-10 h-10 rounded-xl flex items-center justify-center border shadow-sm transition-all group-hover:rotate-12 ${location.status === 'active' ? 'bg-emerald-50 border-emerald-100 text-emerald-600' :
+                                                    location.status === 'busy' ? 'bg-orange-50 border-orange-100 text-orange-600' :
+                                                        'bg-gray-50 border-gray-100 text-gray-400'
+                                                    }`}>
+                                                    <LocationMarkerIcon className="w-5 h-5" />
+                                                </div>
+                                                <div>
+                                                    <div className="text-base font-black text-text-body italic tracking-tighter leading-none uppercase">{location.name}</div>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td className="px-4 py-4 whitespace-nowrap text-center">
+                                            <span className={`px-2.5 py-1 inline-flex text-[9px] font-black leading-none rounded border-2 uppercase tracking-[0.1em] ${location.status === 'active' ? 'bg-emerald-50 text-emerald-600 border-emerald-100/50' :
+                                                location.status === 'busy' ? 'bg-orange-50 text-orange-600 border-orange-100/50' : 'bg-gray-50 text-gray-400 border-gray-100/50'
+                                                }`}>
+                                                {location.status === 'active' ? 'Operational' : location.status === 'busy' ? 'At Capacity' : 'Offline'}
+                                            </span>
+                                        </td>
+                                        <td className="px-5 py-4 whitespace-nowrap text-right">
+                                            <div className="flex justify-end gap-1">
+                                                <button onClick={() => handleEdit(location)} className="p-2 text-primary hover:bg-primary/5 rounded-lg transition-all" title="Edit Hub Configuration"><PencilAltIcon className="w-5 h-5" /></button>
+                                                <button onClick={() => handleDelete(location.name)} className="p-2 text-error hover:bg-red-50 rounded-lg transition-all" title="Retire Node"><TrashIcon className="w-5 h-5" /></button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                </div>
             </Card>
-            {isModalOpen && <LocationFormModal locationName={editingLocation} onSave={handleSave} onClose={() => setIsModalOpen(false)} />}
+            {isModalOpen && <LocationFormModal location={editingLocation} onSave={handleSave} onClose={() => setIsModalOpen(false)} />}
         </div>
     );
 };
@@ -1261,7 +1466,7 @@ const OfferFormModal: React.FC<{ offer: Partial<Offer> | null, onSave: (offer: O
                         <h2 className="text-xl font-bold">{offer?.id ? 'Edit' : 'Add'} Offer</h2>
                         <button type="button" onClick={onClose}><XIcon className="w-6 h-6" /></button>
                     </div>
-                    <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
+                    <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto overflow-x-hidden">
                         <div><label>Title</label><input type="text" name="title" value={formData.title || ''} onChange={handleChange} className={inputClass} /></div>
                         <div><label>Code</label><input type="text" name="code" value={formData.code || ''} onChange={handleChange} className={inputClass} /></div>
                         <div className="grid grid-cols-2 gap-4">
@@ -1320,7 +1525,7 @@ const OfferManagementPanel: React.FC<{ offers: Offer[]; setOffers: React.Dispatc
         <div>
             <div className="flex justify-between items-center mb-6">
                 <div>
-                    <h1 className="text-3xl font-bold">Offers & Coupons</h1>
+                    <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Promos & Deals</h1>
                     <p className="text-gray-600 mt-1">Create and manage discounts.</p>
                 </div>
                 <button onClick={handleAdd} className="bg-secondary text-white font-semibold py-2 px-4 rounded-lg flex items-center gap-2">
@@ -1363,7 +1568,7 @@ const OfferManagementPanel: React.FC<{ offers: Offer[]; setOffers: React.Dispatc
                                     <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Discount</th>
                                     <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Status</th>
                                     <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Total Uses</th>
-                                    <th className="px-6 py-3 text-right text-xs font-semibold text-text-muted uppercase tracking-wider">Actions</th>
+                                    <th className="px-6 py-3 text-center text-xs font-semibold text-text-muted uppercase tracking-wider min-w-[150px]">Actions</th>
                                 </tr>
                             </thead>
                             <tbody className="bg-white divide-y divide-card">
@@ -1380,9 +1585,11 @@ const OfferManagementPanel: React.FC<{ offers: Offer[]; setOffers: React.Dispatc
                                             </button>
                                         </td>
                                         <td className="px-6 py-4 whitespace-nowrap text-text-muted">{offer.totalUses}</td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-right font-medium space-x-4">
-                                            <button onClick={() => handleEdit(offer)} className="text-primary hover:underline">Edit</button>
-                                            <button onClick={() => handleDelete(offer.id)} className="text-error hover:underline">Delete</button>
+                                        <td className="px-6 py-4 whitespace-nowrap text-center font-medium">
+                                            <div className="flex justify-center items-center gap-2">
+                                                <button onClick={() => handleEdit(offer)} className="p-2 text-primary hover:bg-primary/5 rounded-lg transition-all" title="Edit Offer"><PencilAltIcon className="w-5 h-5" /></button>
+                                                <button onClick={() => handleDelete(offer.id)} className="p-2 text-error hover:bg-red-50 rounded-lg transition-all" title="Delete Offer"><TrashIcon className="w-5 h-5" /></button>
+                                            </div>
                                         </td>
                                     </tr>
                                 ))}
@@ -1407,32 +1614,12 @@ const EnquiryManagementPanel: React.FC<{ enquiries: Enquiry[]; setEnquiries: Rea
     };
 
     return (
-        <div>
-            <h1 className="text-3xl font-bold">Enquiries</h1>
-            <p className="text-gray-600 mt-1">View messages from customers.</p>
-
-            {/* Mobile Card View */}
-            <div className="md:hidden mt-8 bg-white rounded-lg shadow-sm overflow-hidden">
-                <ul className="divide-y divide-gray-200">
-                    {enquiries.map(enquiry => (
-                        <li key={enquiry.id} className="p-4">
-                            <div className="flex justify-between items-start">
-                                <div>
-                                    <p className="font-semibold text-primary">{enquiry.name}</p>
-                                    <p className="text-sm text-gray-500">{enquiry.email}</p>
-                                </div>
-                                <span className={`flex-shrink-0 px-2 py-1 text-xs font-semibold rounded-full ${enquiry.status === 'New' ? 'bg-blue-100 text-blue-800' :
-                                    enquiry.status === 'Read' ? 'bg-gray-100 text-gray-800' : 'bg-green-100 text-green-800'
-                                    }`}>{enquiry.status}</span>
-                            </div>
-                            <p className="text-sm text-gray-600 mt-2 pt-2 border-t border-gray-100 truncate">{enquiry.message}</p>
-                            <div className="mt-3 flex justify-end gap-4">
-                                <button onClick={() => setViewingEnquiry(enquiry)} className="text-primary hover:underline font-medium text-sm">View</button>
-                                <button onClick={() => handleDelete(enquiry.id)} className="text-error hover:underline font-medium text-sm">Delete</button>
-                            </div>
-                        </li>
-                    ))}
-                </ul>
+        <div className="animate-in fade-in duration-500 max-w-full">
+            <div className="flex justify-between items-center mb-10">
+                <div>
+                    <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Customer Messages</h1>
+                    <p className="text-gray-500 font-medium text-sm">Customer incoming enquries and outreach tracking.</p>
+                </div>
             </div>
 
 
@@ -1449,24 +1636,33 @@ const EnquiryManagementPanel: React.FC<{ enquiries: Enquiry[]; setEnquiries: Rea
                                     <th className="px-6 py-3 text-right text-xs font-semibold text-text-muted uppercase tracking-wider">Actions</th>
                                 </tr>
                             </thead>
-                            <tbody className="bg-white divide-y divide-card">
+                            <tbody className="divide-y divide-gray-50">
                                 {enquiries.map(enquiry => (
-                                    <tr key={enquiry.id}>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <div className="font-medium">{enquiry.name}</div>
-                                            <div className="text-text-muted text-xs">{enquiry.email}</div>
+                                    <tr key={enquiry.id} className="hover:bg-gray-50/30 transition-colors group">
+                                        <td className="px-8 py-5 whitespace-nowrap">
+                                            <div className="flex items-center gap-4">
+                                                <div className="w-12 h-12 rounded-2xl bg-primary/5 flex items-center justify-center text-primary font-black text-base italic border border-primary/10">
+                                                    {enquiry.name.charAt(0).toUpperCase()}
+                                                </div>
+                                                <div>
+                                                    <div className="text-base font-black text-text-body italic tracking-tight">{enquiry.name}</div>
+                                                    <div className="text-[10px] text-gray-400 font-bold">{enquiry.email}</div>
+                                                </div>
+                                            </div>
                                         </td>
-                                        <td className="px-6 py-4 max-w-sm text-text-muted truncate">
-                                            {enquiry.message}
+                                        <td className="px-8 py-5 max-w-sm">
+                                            <p className="text-gray-500 text-xs font-medium truncate italic leading-relaxed">"{enquiry.message}"</p>
                                         </td>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${enquiry.status === 'New' ? 'bg-blue-100 text-blue-800' :
-                                                enquiry.status === 'Read' ? 'bg-gray-100 text-gray-800' : 'bg-green-100 text-green-800'
+                                        <td className="px-8 py-5 whitespace-nowrap">
+                                            <span className={`px-3 py-1 text-[9px] font-black rounded-lg border-2 uppercase tracking-widest ${enquiry.status === 'New' ? 'border-primary/20 bg-primary/10 text-primary' :
+                                                enquiry.status === 'Read' ? 'border-gray-100 bg-gray-50 text-gray-400' : 'border-emerald-100 bg-emerald-50 text-emerald-600'
                                                 }`}>{enquiry.status}</span>
                                         </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-right font-medium space-x-4">
-                                            <button onClick={() => setViewingEnquiry(enquiry)} className="text-primary hover:underline">View</button>
-                                            <button onClick={() => handleDelete(enquiry.id)} className="text-error hover:underline">Delete</button>
+                                        <td className="px-6 py-4 whitespace-nowrap text-right font-medium">
+                                            <div className="flex justify-end gap-1">
+                                                <button onClick={() => setViewingEnquiry(enquiry)} className="p-2 text-primary hover:bg-primary/5 rounded-lg transition-all" title="View Payload"><EyeIcon className="w-5 h-5" /></button>
+                                                <button onClick={() => handleDelete(enquiry.id)} className="p-2 text-error hover:bg-red-50 rounded-lg transition-all" title="Delete Message"><TrashIcon className="w-5 h-5" /></button>
+                                            </div>
                                         </td>
                                     </tr>
                                 ))}
@@ -1476,17 +1672,64 @@ const EnquiryManagementPanel: React.FC<{ enquiries: Enquiry[]; setEnquiries: Rea
                 </Card>
             </div>
 
-            {viewingEnquiry && (
-                <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-                    <Card className="w-full max-w-lg">
-                        <div className="p-6 border-b flex justify-between items-center"><h2 className="text-xl font-bold">Enquiry from {viewingEnquiry.name}</h2><button onClick={() => setViewingEnquiry(null)}><XIcon className="w-6 h-6" /></button></div>
-                        <div className="p-6 space-y-2">
-                            <p><strong>Email:</strong> {viewingEnquiry.email}</p>
-                            <p><strong>Phone:</strong> {viewingEnquiry.phone}</p>
-                            <p className="pt-2"><strong>Message:</strong></p>
-                            <p className="bg-accent p-3 rounded-md">{viewingEnquiry.message}</p>
+            {/* Mobile Cards */}
+            <div className="lg:hidden grid grid-cols-1 md:grid-cols-2 gap-4">
+                {enquiries.map(enquiry => (
+                    <Card key={enquiry.id} className="p-6 border-none shadow-lg rounded-[28px] group hover:shadow-2xl transition-all duration-500 bg-white" onClick={() => setViewingEnquiry(enquiry)}>
+                        <div className="flex justify-between items-start mb-6">
+                            <div className="flex items-center gap-4">
+                                <div className="w-12 h-12 rounded-2xl bg-primary shadow-lg shadow-primary/20 flex items-center justify-center text-white font-black text-lg italic">
+                                    {enquiry.name.charAt(0).toUpperCase()}
+                                </div>
+                                <div>
+                                    <h4 className="text-lg font-black text-text-body italic tracking-tight leading-none mb-1">{enquiry.name}</h4>
+                                    <p className="text-[10px] text-gray-400 font-bold truncate max-w-[140px]">{enquiry.email}</p>
+                                </div>
+                            </div>
+                            <span className={`text-[9px] font-black px-2.5 py-1 rounded-lg border-2 uppercase tracking-widest ${enquiry.status === 'New' ? 'border-primary/20 bg-primary/10 text-primary' : 'border-gray-100 bg-gray-50 text-gray-400'}`}>{enquiry.status}</span>
                         </div>
-                        <div className="p-4 bg-gray-50 flex justify-end"><button onClick={() => setViewingEnquiry(null)} className="border border-gray-300 font-semibold py-2 px-4 rounded-lg">Close</button></div>
+                        <div className="bg-gray-50 p-4 rounded-2xl mb-6 border border-gray-100/50">
+                            <p className="text-xs text-gray-500 line-clamp-3 italic leading-relaxed">"{enquiry.message}"</p>
+                        </div>
+                        <div className="flex gap-3">
+                            <button className="flex-1 bg-primary text-white text-[10px] font-black uppercase tracking-[0.2em] py-4 rounded-xl shadow-lg shadow-primary/10 active:scale-95 transition-all">Interrogate</button>
+                            <button onClick={(e) => { e.stopPropagation(); handleDelete(enquiry.id); }} className="p-4 bg-red-50 text-error rounded-xl hover:bg-red-100 transition-colors"><TrashIcon className="w-5 h-5" /></button>
+                        </div>
+                    </Card>
+                ))}
+            </div>
+
+            {viewingEnquiry && (
+                <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+                    <Card className="w-full max-w-lg shadow-2xl rounded-[32px] overflow-hidden border-none animate-in zoom-in-95 duration-300">
+                        <div className="p-8 border-b border-gray-50 flex justify-between items-center bg-white">
+                            <div>
+                                <h2 className="text-2xl font-black text-text-body tracking-tight uppercase italic leading-none">Transmission Intel</h2>
+                                <p className="text-[10px] font-black text-gray-400 uppercase tracking-[0.2em] mt-2">Source Origin: {viewingEnquiry.name}</p>
+                            </div>
+                            <button onClick={() => setViewingEnquiry(null)} className="p-2 hover:bg-gray-100 rounded-full transition-colors"><XIcon className="w-6 h-6 text-gray-400" /></button>
+                        </div>
+                        <div className="p-6 sm:p-8 space-y-6 bg-white overflow-x-hidden">
+                            <div className="grid grid-cols-2 gap-4">
+                                <div className="bg-gray-50 p-5 rounded-2xl border border-gray-100">
+                                    <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Electronic Mail</span>
+                                    <span className="text-sm font-bold text-text-body break-all">{viewingEnquiry.email}</span>
+                                </div>
+                                <div className="bg-gray-50 p-5 rounded-2xl border border-gray-100">
+                                    <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Secure Comms Alias</span>
+                                    <span className="text-sm font-bold text-text-body">{viewingEnquiry.phone}</span>
+                                </div>
+                            </div>
+                            <div>
+                                <span className="text-[10px] font-black text-primary uppercase tracking-widest block mb-3 ml-1">Encrypted Payload</span>
+                                <div className="bg-gray-50 p-8 rounded-[28px] border-2 border-dashed border-gray-200">
+                                    <p className="text-sm text-gray-600 italic leading-relaxed whitespace-pre-wrap font-medium">"{viewingEnquiry.message}"</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div className="p-6 bg-gray-50 flex justify-end">
+                            <button onClick={() => setViewingEnquiry(null)} className="bg-primary text-white font-bold py-4 px-12 rounded-xl text-[10px] uppercase tracking-[0.2em] shadow-xl shadow-primary/20 transition-all active:scale-95">Declassify</button>
+                        </div>
                     </Card>
                 </div>
             )}
@@ -1532,7 +1775,7 @@ const ReviewManagementPanel: React.FC<{ reviews: Review[]; setReviews: React.Dis
 
     return (
         <div>
-            <h1 className="text-3xl font-bold">Review Management</h1>
+            <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Customer Reviews</h1>
             <p className="text-gray-600 mt-1">Approve, reject, or delete customer feedback.</p>
 
             {/* Mobile Card View */}
@@ -1572,7 +1815,7 @@ const ReviewManagementPanel: React.FC<{ reviews: Review[]; setReviews: React.Dis
                                     <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Review</th>
                                     <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Rating</th>
                                     <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Status</th>
-                                    <th className="px-6 py-3 text-right text-xs font-semibold text-text-muted uppercase tracking-wider">Actions</th>
+                                    <th className="px-6 py-3 text-center text-xs font-semibold text-text-muted uppercase tracking-wider min-w-[200px]">Actions</th>
                                 </tr>
                             </thead>
                             <tbody className="bg-white divide-y divide-card">
@@ -1592,11 +1835,17 @@ const ReviewManagementPanel: React.FC<{ reviews: Review[]; setReviews: React.Dis
                                                 {review.status}
                                             </span>
                                         </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-right font-medium space-x-2">
-                                            {review.status !== 'Approved' && <button onClick={() => handleStatusChange(review.id, 'Approved')} className="text-green-600 hover:underline">Approve</button>}
-                                            {review.status !== 'Rejected' && <button onClick={() => handleStatusChange(review.id, 'Rejected')} className="text-yellow-600 hover:underline">Reject</button>}
-                                            <button onClick={() => handleDelete(review.id)} className="text-error hover:underline">Delete</button>
-                                            <button onClick={() => handleBlockUser(review.userId)} className="text-error hover:underline">Block User</button>
+                                        <td className="px-6 py-4 whitespace-nowrap text-center font-medium">
+                                            <div className="flex justify-center items-center gap-1">
+                                                {review.status !== 'Approved' && (
+                                                    <button onClick={() => handleStatusChange(review.id, 'Approved')} className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg transition-all" title="Approve Review"><CheckCircleIcon className="w-5 h-5" /></button>
+                                                )}
+                                                {review.status !== 'Rejected' && (
+                                                    <button onClick={() => handleStatusChange(review.id, 'Rejected')} className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg transition-all" title="Reject Review"><BanIcon className="w-5 h-5" /></button>
+                                                )}
+                                                <button onClick={() => handleDelete(review.id)} className="p-1.5 text-error hover:bg-red-50 rounded-lg transition-all" title="Delete Review"><TrashIcon className="w-5 h-5" /></button>
+                                                <button onClick={() => handleBlockUser(review.userId)} className="p-1.5 text-red-800 hover:bg-red-100 rounded-lg transition-all" title="Block User"><XIcon className="w-5 h-5" /></button>
+                                            </div>
                                         </td>
                                     </tr>
                                 ))}
@@ -1612,15 +1861,27 @@ const ReviewManagementPanel: React.FC<{ reviews: Review[]; setReviews: React.Dis
 
 const ContentManagementPanel: React.FC<{ siteContent: SiteContent, setSiteContent: React.Dispatch<React.SetStateAction<SiteContent>> }> = ({ siteContent, setSiteContent }) => {
     const [content, setContent] = useState(siteContent);
+    const [isSaving, setIsSaving] = useState(false);
+    const [saveStatus, setSaveStatus] = useState<'idle' | 'success' | 'error'>('idle');
 
     useEffect(() => {
         setContent(siteContent);
     }, [siteContent]);
 
     const handleSave = async () => {
-        await api.admin.updateSiteContent(content);
-        setSiteContent(content);
-        alert('Content Saved!');
+        setIsSaving(true);
+        setSaveStatus('idle');
+        try {
+            await api.admin.updateSiteContent(content);
+            setSiteContent(content);
+            setSaveStatus('success');
+            setTimeout(() => setSaveStatus('idle'), 3000); // Clear success message after 3s
+        } catch (error) {
+            console.error("Failed to save content", error);
+            setSaveStatus('error');
+        } finally {
+            setIsSaving(false);
+        }
     };
 
     const handleHomeChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
@@ -1629,25 +1890,114 @@ const ContentManagementPanel: React.FC<{ siteContent: SiteContent, setSiteConten
     };
 
     return (
-        <div>
-            <h1 className="text-3xl font-bold">Content Management</h1>
-            <p className="text-gray-600 mt-1">Edit the text content for various pages on your site.</p>
-            <Card className="mt-8 p-6">
-                <div className="space-y-4">
-                    <div>
-                        <label htmlFor="content-title" className="block text-sm font-medium mb-1">Home Page Hero Title Template</label>
-                        <input type="text" id="content-title" name="heroTitleTemplate" value={content.home.heroTitleTemplate} onChange={handleHomeChange} className="w-full p-3 bg-white border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-secondary/50 focus:border-input-focus" />
-                        <p className="text-xs text-gray-500 mt-1">Use `[city]` as a placeholder for the city name.</p>
+        <div className="animate-fade-in max-w-4xl">
+            <div className="mb-8">
+                <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Website Content</h1>
+                <p className="text-gray-500 mt-2 text-sm leading-relaxed max-w-2xl">
+                    Manage the text content displayed across your website. Changes made here will be reflected instantly on the public-facing pages.
+                </p>
+            </div>
+
+            <div className="space-y-6">
+                {/* Home Page Section */}
+                <Card className="overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-shadow duration-300">
+                    <div className="bg-gray-50/50 border-b border-gray-100 px-6 py-4">
+                        <h2 className="text-lg font-bold text-gray-800 flex items-center gap-2">
+                            <DocumentCheckIcon className="w-5 h-5 text-primary" />
+                            Home Page Content
+                        </h2>
+                        <p className="text-xs text-gray-500 mt-1">Configure the main headlines and introductory text.</p>
                     </div>
-                    <div>
-                        <label htmlFor="content-subtitle" className="block text-sm font-medium mb-1">Home Page Hero Subtitle</label>
-                        <textarea id="content-subtitle" name="heroSubtitle" rows={3} value={content.home.heroSubtitle} onChange={handleHomeChange} className="w-full p-3 bg-white border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-secondary/50 focus:border-input-focus" />
+
+                    <div className="p-6 space-y-6">
+                        {/* Hero Title */}
+                        <div className="group">
+                            <label htmlFor="content-title" className="block text-xs font-black uppercase tracking-widest text-gray-700 mb-2 transition-colors group-focus-within:text-primary">
+                                Hero Title Template
+                            </label>
+                            <div className="relative">
+                                <input
+                                    type="text"
+                                    id="content-title"
+                                    name="heroTitleTemplate"
+                                    value={content.home.heroTitleTemplate}
+                                    onChange={handleHomeChange}
+                                    className="w-full px-4 py-3 bg-white border border-gray-200 rounded-xl text-gray-800 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all pr-12"
+                                    placeholder="Enter hero title..."
+                                />
+                                <div className="absolute right-3 top-1/2 -translate-y-1/2 opacity-0 group-focus-within:opacity-100 transition-opacity">
+                                    <PencilAltIcon className="w-4 h-4 text-primary" />
+                                </div>
+                            </div>
+                            <p className="text-[11px] text-gray-400 mt-2 font-medium">Tip: Use <code className="bg-gray-100 text-primary px-1.5 py-0.5 rounded text-[10px] mx-1">[city]</code> as a dynamic placeholder for the user's location.</p>
+                        </div>
+
+                        {/* Hero Subtitle */}
+                        <div className="group">
+                            <label htmlFor="content-subtitle" className="block text-xs font-black uppercase tracking-widest text-gray-700 mb-2 transition-colors group-focus-within:text-primary">
+                                Hero Subtitle Description
+                            </label>
+                            <textarea
+                                id="content-subtitle"
+                                name="heroSubtitle"
+                                rows={4}
+                                value={content.home.heroSubtitle}
+                                onChange={handleHomeChange}
+                                className="w-full px-4 py-3 bg-white border border-gray-200 rounded-xl text-gray-800 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all resize-none"
+                                placeholder="Write a compelling subtitle that describes your service..."
+                            />
+                            <div className="flex justify-between items-center mt-2">
+                                <p className="text-[11px] text-gray-400 font-medium">Keep it concise and engaging. Supported on all devices.</p>
+                                <span className={`text-[10px] font-bold ${content.home.heroSubtitle.length > 150 ? 'text-amber-500' : 'text-gray-400'}`}>
+                                    {content.home.heroSubtitle.length} chars
+                                </span>
+                            </div>
+                        </div>
                     </div>
+                </Card>
+
+                {/* Save Bar */}
+                <div className="sticky bottom-4 z-10 flex items-center justify-between p-4 bg-white/90 backdrop-blur-xl border border-gray-200 rounded-2xl shadow-premium animate-in slide-in-from-bottom-4">
+                    <div className="flex items-center gap-3">
+                        {saveStatus === 'success' && (
+                            <div className="flex items-center gap-2 text-emerald-600 bg-emerald-50 px-3 py-1.5 rounded-lg text-sm font-bold animate-in fade-in zoom-in duration-300">
+                                <DocumentCheckIcon className="w-4 h-4" />
+                                Content successfully published
+                            </div>
+                        )}
+                        {saveStatus === 'error' && (
+                            <div className="flex items-center gap-2 text-red-600 bg-red-50 px-3 py-1.5 rounded-lg text-sm font-bold animate-in fade-in zoom-in duration-300">
+                                <XIcon className="w-4 h-4" />
+                                Save failed. Check permissions (RLS).
+                            </div>
+                        )}
+                        {saveStatus === 'idle' && !isSaving && (
+                            <span className="text-gray-400 text-xs font-medium pl-2 hidden sm:block">All changes are drafted locally until saved.</span>
+                        )}
+                    </div>
+
+                    <button
+                        onClick={handleSave}
+                        disabled={isSaving}
+                        className={`
+                            flex items-center gap-2 py-2.5 px-6 rounded-xl font-bold text-sm tracking-wide transition-all active:scale-95
+                            ${isSaving ? 'bg-primary/70 cursor-wait text-white select-none' : 'bg-primary text-white hover:shadow-lg hover:shadow-primary/30'}
+                        `}
+                    >
+                        {isSaving ? (
+                            <>
+                                <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                                Saving...
+                            </>
+                        ) : (
+                            <>
+                                <DocumentCheckIcon className="w-4 h-4" />
+                                Publish Changes
+                            </>
+                        )}
+                    </button>
                 </div>
-                <div className="mt-6 text-right">
-                    <button onClick={handleSave} className="bg-secondary text-white font-bold py-2 px-6 rounded-lg">Save Changes</button>
-                </div>
-            </Card>
+            </div>
         </div>
     );
 };
@@ -1721,7 +2071,7 @@ const UserManagementPanel: React.FC<{ adminUsers: AdminUser[]; setAdminUsers: Re
                     email: user.email,
                     password: user.passwordHash, // temporary holding plain password
                     name: user.name,
-                    role: user.role.name
+                    role: user.role.id
                 });
 
                 // Refresh list
@@ -1738,7 +2088,7 @@ const UserManagementPanel: React.FC<{ adminUsers: AdminUser[]; setAdminUsers: Re
         <div>
             <div className="flex justify-between items-center mb-6">
                 <div>
-                    <h1 className="text-3xl font-bold">Users & Roles</h1>
+                    <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Staff Access</h1>
                     <p className="text-gray-600 mt-1">Manage administrators and their permissions.</p>
                 </div>
                 <button onClick={handleAdd} className="bg-secondary text-white font-semibold py-2 px-4 rounded-lg flex items-center gap-2"><PlusIcon className="w-5 h-5" /> Add New User</button>
@@ -1773,7 +2123,7 @@ const UserManagementPanel: React.FC<{ adminUsers: AdminUser[]; setAdminUsers: Re
                                     <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Name</th>
                                     <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Email</th>
                                     <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Role</th>
-                                    <th scope="col" className="px-6 py-3 text-right text-xs font-semibold text-text-muted uppercase tracking-wider">Actions</th>
+                                    <th scope="col" className="px-6 py-3 text-center text-xs font-semibold text-text-muted uppercase tracking-wider min-w-[150px]">Actions</th>
                                 </tr>
                             </thead>
                             <tbody className="bg-white divide-y divide-card">
@@ -1784,9 +2134,11 @@ const UserManagementPanel: React.FC<{ adminUsers: AdminUser[]; setAdminUsers: Re
                                         <td className="px-6 py-4 whitespace-nowrap">
                                             <span className="bg-primary/10 text-primary px-2 py-1 rounded-full text-xs font-medium">{u.role.name}</span>
                                         </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-right font-medium space-x-4">
-                                            <button onClick={() => handleEdit(u)} className="text-primary hover:underline">Edit</button>
-                                            <button onClick={() => handleDelete(u.id)} className="text-error hover:underline">Delete</button>
+                                        <td className="px-6 py-4 whitespace-nowrap text-center font-medium">
+                                            <div className="flex justify-center items-center gap-2">
+                                                <button onClick={() => handleEdit(u)} className="p-2 text-primary hover:bg-primary/5 rounded-lg transition-all" title="Edit User"><PencilAltIcon className="w-5 h-5" /></button>
+                                                <button onClick={() => handleDelete(u.id)} className="p-2 text-error hover:bg-red-50 rounded-lg transition-all" title="Delete User"><TrashIcon className="w-5 h-5" /></button>
+                                            </div>
                                         </td>
                                     </tr>
                                 ))}
@@ -1819,7 +2171,7 @@ const SiteSettingsPanel: React.FC<{ siteContent: SiteContent, setSiteContent: Re
 
     return (
         <div>
-            <h1 className="text-3xl font-bold">Site Settings</h1>
+            <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Site Settings</h1>
             <p className="text-gray-600 mt-1">Update global site information.</p>
             <Card className="mt-8 p-6 space-y-6">
                 <div>
@@ -1913,7 +2265,7 @@ const EmployeesPanel: React.FC<{ employees: Employee[]; setEmployees: React.Disp
         <div>
             <div className="flex justify-between items-center mb-6">
                 <div>
-                    <h1 className="text-3xl font-bold">Employee Management</h1>
+                    <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Team Directory</h1>
                     <p className="text-gray-600 mt-1">Add, edit, and manage employee profiles and access levels.</p>
                 </div>
                 <button onClick={handleAdd} className="bg-secondary text-white font-semibold py-2 px-4 rounded-lg flex items-center gap-2"><PlusIcon className="w-5 h-5" /> Add Employee</button>
@@ -1955,7 +2307,7 @@ const EmployeesPanel: React.FC<{ employees: Employee[]; setEmployees: React.Disp
                                     <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Email</th>
                                     <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Role</th>
                                     <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Status</th>
-                                    <th scope="col" className="px-6 py-3 text-right text-xs font-semibold text-text-muted uppercase tracking-wider">Actions</th>
+                                    <th scope="col" className="px-6 py-3 text-center text-xs font-semibold text-text-muted uppercase tracking-wider min-w-[150px]">Actions</th>
                                 </tr>
                             </thead>
                             <tbody className="bg-white divide-y divide-card">
@@ -1970,9 +2322,11 @@ const EmployeesPanel: React.FC<{ employees: Employee[]; setEmployees: React.Disp
                                                 {employee.status}
                                             </span>
                                         </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-right font-medium space-x-4">
-                                            <button onClick={() => handleEdit(employee)} className="text-primary hover:underline">Edit</button>
-                                            <button onClick={() => handleDelete(employee.id)} className="text-error hover:underline">Delete</button>
+                                        <td className="px-6 py-4 whitespace-nowrap text-center font-medium">
+                                            <div className="flex justify-center items-center gap-2">
+                                                <button onClick={() => handleEdit(employee)} className="p-2 text-primary hover:bg-primary/5 rounded-lg transition-all" title="Edit Employee"><PencilAltIcon className="w-5 h-5" /></button>
+                                                <button onClick={() => handleDelete(employee.id)} className="p-2 text-error hover:bg-red-50 rounded-lg transition-all" title="Delete Employee"><TrashIcon className="w-5 h-5" /></button>
+                                            </div>
                                         </td>
                                     </tr>
                                 ))}
@@ -2026,7 +2380,7 @@ const ApplicationsPanel: React.FC<{ applications: Application[], setApplications
 
     return (
         <div>
-            <h1 className="text-3xl font-bold">Job Applications</h1>
+            <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Job Applications</h1>
             <p className="text-gray-600 mt-1">Review and manage candidate applications.</p>
 
             <div className="mt-8">
@@ -2039,7 +2393,7 @@ const ApplicationsPanel: React.FC<{ applications: Application[], setApplications
                                     <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Position</th>
                                     <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Submitted</th>
                                     <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Status</th>
-                                    <th className="px-6 py-3 text-right text-xs font-semibold text-text-muted uppercase tracking-wider">Actions</th>
+                                    <th className="px-6 py-3 text-center text-xs font-semibold text-text-muted uppercase tracking-wider min-w-[180px]">Actions</th>
                                 </tr>
                             </thead>
                             <tbody className="bg-white divide-y divide-card">
@@ -2065,9 +2419,11 @@ const ApplicationsPanel: React.FC<{ applications: Application[], setApplications
                                                 <option>Rejected</option>
                                             </select>
                                         </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-right font-medium space-x-4">
-                                            <button onClick={() => handleDownloadResume(app)} className="text-primary hover:underline inline-flex items-center gap-1"><DocumentDownloadIcon className="w-4 h-4" /> Resume</button>
-                                            <button onClick={() => handleDelete(app.id)} className="text-error hover:underline"><TrashIcon className="w-4 h-4 inline-block -mt-1" /> Delete</button>
+                                        <td className="px-6 py-4 whitespace-nowrap text-center font-medium">
+                                            <div className="flex justify-center items-center gap-2">
+                                                <button onClick={() => handleDownloadResume(app)} className="p-2 text-primary hover:bg-primary/5 rounded-lg transition-all" title="Download Resume"><DocumentDownloadIcon className="w-5 h-5" /></button>
+                                                <button onClick={() => handleDelete(app.id)} className="p-2 text-error hover:bg-red-50 rounded-lg transition-all" title="Delete Application"><TrashIcon className="w-5 h-5" /></button>
+                                            </div>
                                         </td>
                                     </tr>
                                 ))}

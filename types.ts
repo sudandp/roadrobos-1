@@ -1,4 +1,12 @@
-export type AvailabilityStatus = 'Available' | 'Limited' | 'Coming Soon';
+export type AvailabilityStatus = 'Available' | 'Limited' | 'Coming Soon' | 'Maintenance' | 'Service' | 'In Service' | 'Critical Fix' | 'Booked' | 'Archived' | 'awaitingApproval' | 'Unavailable';
+
+export type LocationStatus = 'active' | 'busy' | 'unavailable' | 'Live' | 'Upcoming' | 'Under Construction';
+export type PickupLocationStatus = 'Live' | 'Upcoming' | 'Under Construction' | LocationStatus;
+
+export interface PickupLocation {
+  name: string;
+  status: PickupLocationStatus;
+}
 
 export interface Bike {
   id: number;
@@ -14,8 +22,8 @@ export interface Bike {
     day: number;
     week: number;
     month: number;
-    quarterly: number;
-    yearly: number;
+    quarterly?: number;
+    yearly?: number;
   };
   minBookingDur: {
     hour: number;
@@ -30,7 +38,19 @@ export interface Bike {
   excessKmCharge: number;
   deposit: number;
   availability: AvailabilityStatus;
-  colorVariants?: { colorName: string; imageIndex: number }[];
+  service_status?: 'none' | 'pending' | 'in_progress' | 'completed';
+  currentStatus?: string;
+  checks?: Record<string, any>;
+  assignedTech?: string;
+  spareParts?: SparePart[];
+  partsReport?: string;
+  availableCount?: number;
+  totalStock?: number;
+  bookedCount?: number;
+  colorVariants?: { colorName: string; imageIndex?: number; imageUrl?: string }[];
+  healthScore?: number;
+  technicianAvatar?: string;
+  technicianName?: string;
 }
 
 // Helper function to display user-friendly bike type names
@@ -48,11 +68,12 @@ export interface City {
   image: string;
 }
 
-export type PickupLocationStatus = 'Live' | 'Upcoming' | 'Under Construction';
-
-export interface PickupLocation {
+export interface SparePart {
+  id: string;
   name: string;
-  status: PickupLocationStatus;
+  cost: number;
+  tax: number;
+  total: number;
 }
 
 export interface SearchParams {
@@ -128,6 +149,7 @@ export interface BookingDetails {
   totalPayable: number;
   paymentStatus: 'PENDING' | 'PAID' | 'FAILED';
   transactionId?: string;
+  couponCode?: string;
 }
 
 export interface Offer {
@@ -183,7 +205,7 @@ export interface PartnerFAQ {
 
 export interface Role {
   id: string;
-  name: 'Super Admin' | 'Content Editor' | 'Support Staff';
+  name: 'Super Admin' | 'Content Editor' | 'Support Staff' | 'Manager' | 'Service Manager' | 'General Manager';
   permissions: string[];
 }
 
@@ -228,7 +250,10 @@ export interface Transaction {
   id: string;
   bookingId: string;
   customerName: string;
+  email?: string;
   amount: number;
+  fee?: number;
+  tax?: number;
   status: 'Paid' | 'Pending' | 'Failed';
   date: string;
   razorpay_order_id?: string;
@@ -263,8 +288,8 @@ export interface JobOpening {
   id: string;
   title: string;
   location: string;
-  type: 'Full-time' | 'Part-time' | 'Internship';
-  department: 'Operations' | 'Tech' | 'Marketing' | 'Support';
+  type: 'Full-time' | 'Part-time' | 'Internship' | string;
+  department: 'Operations' | 'Tech' | 'Marketing' | 'Support' | string;
 }
 
 export interface Application {
@@ -277,4 +302,22 @@ export interface Application {
   resumeFileContent: string; // In a real app, this would be a URL to a file in storage.
   submittedAt: string;
   status: 'New' | 'Under Review' | 'Interviewing' | 'Rejected' | 'Hired';
+}
+export interface BikeUnit {
+  id: string;
+  bike_id: number;
+  unit_number: string;
+  color_name: string;
+  registration_number: string;
+  chassis_number: string;
+  status: 'Ready' | 'In Service' | 'Rented' | string;
+  last_service_km?: number;
+  created_at?: string;
+  rrs_id?: string;
+  model_name?: string;
+  checks?: Record<string, any>;
+  spare_parts?: SparePart[];
+  assigned_tech?: string;
+  assignedTech?: string;
+  bikes?: { name: string; type: string };
 }

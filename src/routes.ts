@@ -16,7 +16,10 @@ export type View =
   | 'howItWorks' 
   | 'login' 
   | 'managerLogin' 
+  | 'portalAccess'
   | 'adminDashboard' 
+  | 'managerDashboard'
+  | 'serviceManagerDashboard'
   | 'privacyPolicy' 
   | 'cancellationPolicy' 
   | 'press' 
@@ -64,6 +67,8 @@ export const ROUTE_MAP: Record<string, View> = {
   '/manager-login': 'managerLogin',
   '/manager/login': 'managerLogin',
   '/manager': 'managerLogin',
+  '/portal-access': 'portalAccess',
+  '/portals': 'portalAccess',
   '/admin': 'adminDashboard',
   '/admin-dashboard': 'adminDashboard',
   '/admin/dashboard': 'adminDashboard',
@@ -89,7 +94,10 @@ export const VIEW_TO_PATH: Record<View, string> = {
   fleet: '/fleet',
   login: '/admin-login',
   managerLogin: '/manager-login',
+  portalAccess: '/portal-access',
   adminDashboard: '/admin',
+  managerDashboard: '/manager',
+  serviceManagerDashboard: '/service',
   searchResults: '/search',
   bikeDetail: '/bike',
   booking: '/booking',
@@ -113,7 +121,10 @@ export const VIEW_TITLES: Record<View, string> = {
   fleet: "Our Fleet | RoAd RoBo's",
   login: "Admin Portal | RoAd RoBo's",
   managerLogin: "Manager Portal | RoAd RoBo's",
+  portalAccess: "Portal Access | RoAd RoBo's",
   adminDashboard: "Admin Dashboard | RoAd RoBo's",
+  managerDashboard: "Manager Dashboard | RoAd RoBo's",
+  serviceManagerDashboard: "Service Hub | RoAd RoBo's",
   searchResults: "Available Bikes | RoAd RoBo's",
   bikeDetail: "Bike Details | RoAd RoBo's",
   booking: "Book Your Ride | RoAd RoBo's",
@@ -146,6 +157,7 @@ export const getViewFromPath = (pathname: string, hash: string = ''): View => {
     if (cleanHash === 'careers') return 'careers';
     if (cleanHash === 'adminlogin' || cleanHash === 'login' || cleanHash === 'admin-login') return 'login';
     if (cleanHash === 'managerlogin' || cleanHash === 'manager-login') return 'managerLogin';
+    if (cleanHash === 'portals' || cleanHash === 'portal-access') return 'portalAccess';
   }
   
   return 'home';

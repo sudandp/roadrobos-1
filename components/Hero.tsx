@@ -201,13 +201,13 @@ const Hero: React.FC<HeroProps> = ({
                                 aria-selected={pickupLocation === point.name}
                               >
                                 <span>{point.name}</span>
-                                {point.status === 'Live' && (
+                                {(point.status === 'Live' || point.status === 'active') && (
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-50 text-emerald-600 text-[10px] font-bold rounded-full border border-emerald-200/60">
                                     <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse"></span>
                                     Live
                                   </span>
                                 )}
-                                {point.status === 'Upcoming' && (
+                                {(point.status === 'Upcoming' || point.status === 'busy') && (
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-amber-50 text-amber-600 text-[10px] font-bold rounded-full border border-amber-200/60">
                                     Upcoming
                                   </span>
@@ -288,4 +288,4 @@ const Hero: React.FC<HeroProps> = ({
   );
 };
 
-export default Hero;
+export default React.memo(Hero);

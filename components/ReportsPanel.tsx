@@ -3,8 +3,6 @@ import {
     BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
     AreaChart, Area
 } from 'recharts';
-import { jsPDF } from 'jspdf';
-import 'jspdf-autotable';
 import ExcelJS from 'exceljs';
 import Card from './Card';
 import { DocumentDownloadIcon } from './icons/Icons';
@@ -171,7 +169,10 @@ const ReportsPanel: React.FC<ReportsPanelProps> = () => {
     };
 
     // 3. Export to PDF
-    const exportToPDF = () => {
+    const exportToPDF = async () => {
+        const { jsPDF } = await import('jspdf');
+        await import('jspdf-autotable');
+
         const doc = new jsPDF();
         doc.setFontSize(18);
         doc.setTextColor(8, 76, 62);

@@ -23,12 +23,17 @@ interface Booking {
     status?: string;
 }
 
-const BookingManagementPanel: React.FC = () => {
+interface BookingManagementPanelProps {
+    initialFilter?: 'all' | 'active' | 'completed' | 'cancelled';
+    initialPaymentFilter?: 'all' | 'paid' | 'pending';
+}
+
+const BookingManagementPanel: React.FC<BookingManagementPanelProps> = ({ initialFilter = 'all', initialPaymentFilter = 'all' }) => {
     const [bookings, setBookings] = useState<Booking[]>([]);
     const [loading, setLoading] = useState(true);
     const [progress, setProgress] = useState(0);
-    const [filter, setFilter] = useState<'all' | 'active' | 'completed' | 'cancelled'>('all');
-    const [paymentFilter, setPaymentFilter] = useState<'all' | 'paid' | 'pending'>('all');
+    const [filter, setFilter] = useState<'all' | 'active' | 'completed' | 'cancelled'>(initialFilter);
+    const [paymentFilter, setPaymentFilter] = useState<'all' | 'paid' | 'pending'>(initialPaymentFilter);
 
     // Date Filter State - Defaults to Current Month
     const [dateParams, setDateParams] = useState<FilterParams>(() => {
@@ -63,12 +68,7 @@ const BookingManagementPanel: React.FC = () => {
 
             let query = supabase
                 .from('bookings')
-                .select(`
-                    *,
-                    users ( name, email, phone ),
-                    bikes ( name ),
-                    rider_information ( user_name, contact_number, email_id )
-                `)
+                .select('*')
                 .order('created_at', { ascending: false });
 
             // Apply Date Filters
@@ -96,11 +96,11 @@ const BookingManagementPanel: React.FC = () => {
 
             const formattedData = (data || []).map((b: any) => ({
                 ...b,
-                user_name: b.rider_information?.user_name || b.user_name || b.users?.name || 'Guest User',
-                user_email: b.rider_information?.email_id || b.user_email || b.users?.email || 'N/A',
-                user_phone: b.rider_information?.contact_number || b.user_phone || b.users?.phone || 'N/A',
-                bike_name: b.vehicle_name || b.bikes?.name || 'Unknown Bike',
-                total_fare: Number(b.total_payable || b.total_fare || 0)
+                user_name: b.user_name || b.rider_name || 'Guest User',
+                user_email: b.user_email || b.email_id || 'N/A',
+                user_phone: b.user_phone || b.contact_number || 'N/A',
+                bike_name: b.vehicle_name || b.bike_name || 'Unknown Bike',
+                total_fare: Number(b.total_payable || b.total_fare || 0),
             }));
 
             setBookings(formattedData);
@@ -114,16 +114,14 @@ const BookingManagementPanel: React.FC = () => {
     };
 
     const handleMarkPaid = async (bookingId: string) => {
-        if (!confirm('Are you sure you want to mark this booking as PAID? Cash should be collected.')) return;
-
         try {
-            await api.booking.updatePaymentStatus(bookingId, 'Paid', 'CASH');
+            await api.booking.updatePaymentStatus(bookingId, 'completed', 'CASH');
             setBookings(prev => prev.map(b =>
                 b.id === bookingId
                     ? { ...b, payment_status: 'Paid', payment_mode: 'CASH' }
                     : b
             ));
-            alert('Payment marked as Collected/Paid.');
+            alert('Payment marked as Collected/Completed.');
         } catch (error) {
             console.error('Error updating payment:', error);
             alert('Failed to update payment status.');
@@ -208,7 +206,7 @@ const BookingManagementPanel: React.FC = () => {
             {/* Header */}
             <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4 mb-6">
                 <div>
-                    <h1 className="text-3xl font-bold font-sans">Bookings</h1>
+                    <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Fleet Bookings</h1>
                     <p className="text-gray-600 mt-1">
                         Manage all bike rental bookings.
                     </p>

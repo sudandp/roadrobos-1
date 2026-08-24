@@ -10,10 +10,10 @@ import AppPromo from './components/AppPromo';
 import Footer from './components/Footer';
 import LoadingSpinner from './components/LoadingSpinner';
 import WelcomeModal from './components/WelcomeModal';
+import ErrorBoundary from './components/ErrorBoundary';
 
-
-import { type Bike, type SearchParams, type BookingDetails, type AdminUser, type Offer, type Review, type Enquiry, type Transaction, type Employee, type SiteContent, type Application, type PickupLocation } from './types';
-import { initialSiteContent, jobOpenings, initialAdminUsers, offersData, pickupLocations } from './constants'; // Only keep essential constants
+import { type Bike, type BikeUnit, type SearchParams, type BookingDetails, type AdminUser, type Offer, type Review, type Enquiry, type Transaction, type Employee, type SiteContent, type Application, type PickupLocation } from './types';
+import { initialSiteContent, jobOpenings, initialAdminUsers, offersData, bikes as constantsBikes, pickupLocations as constantsLocations } from './constants';
 import api from './src/api';
 import { type View, getViewFromPath, VIEW_TO_PATH, VIEW_TITLES } from './src/routes';
 
@@ -36,8 +36,11 @@ const PrivacyPolicyPage = lazy(() => import('./components/PrivacyPolicyPage'));
 const CancellationPolicyPage = lazy(() => import('./components/CancellationPolicyPage'));
 const PressPage = lazy(() => import('./components/PressPage'));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
+const ManagerDashboard = lazy(() => import('./components/ManagerDashboard'));
+const ServiceManagerDashboard = lazy(() => import('./components/ServiceManagerDashboard'));
 const CareersPage = lazy(() => import('./components/CareersPage'));
 const FleetPage = lazy(() => import('./components/FleetPage'));
+const PortalAccessPage = lazy(() => import('./components/PortalAccessPage'));
 
 const App: React.FC = () => {
   const [view, setView] = useState<View>(() => {
@@ -54,27 +57,27 @@ const App: React.FC = () => {
   const [isSearchFormVisible, setIsSearchFormVisible] = useState(false);
   const [isWelcomeModalOpen, setIsWelcomeModalOpen] = useState(false);
 
-  // --- Centralized App State (empty by default - loaded from DB) ---
-  const [bikes, setBikes] = useState<Bike[]>([]);
-  const [locations, setLocations] = useState<PickupLocation[]>(pickupLocations);
-  const [offers, setOffers] = useState<Offer[]>(offersData); // Initialize with constants as fallback
+  // --- Centralized App State (loads constants.ts defaults to show UI immediately, then overridden by DB) ---
+  const [bikes, setBikes] = useState<Bike[]>(constantsBikes);
+  const [bikeUnits, setBikeUnits] = useState<BikeUnit[]>([]);
+  const [locations, setLocations] = useState<PickupLocation[]>(constantsLocations);
+  const [offers, setOffers] = useState<Offer[]>(offersData);
   const [enquiries, setEnquiries] = useState<Enquiry[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
-  const [siteContent, setSiteContent] = useState<SiteContent>(initialSiteContent); // Keep default for UI
-  const [adminUsers, setAdminUsers] = useState<AdminUser[]>(initialAdminUsers); // Keep for login
+  const [siteContent, setSiteContent] = useState<SiteContent>(initialSiteContent);
+  const [adminUsers, setAdminUsers] = useState<AdminUser[]>(initialAdminUsers);
   const [applications, setApplications] = useState<Application[]>([]);
 
-
-  // Admin State
+  // Admin/Manager/Service State
   const [isAdminLoggedIn, setIsAdminLoggedIn] = useState(false);
+  const [isManagerLoggedIn, setIsManagerLoggedIn] = useState(false);
+  const [isServiceManagerLoggedIn, setIsServiceManagerLoggedIn] = useState(false);
   const [loggedInUser, setLoggedInUser] = useState<AdminUser | null>(null);
 
   // Coupon State (simulates per-session user usage)
   const [usedCoupons, setUsedCoupons] = useState<string[]>([]);
-
-
 
   // Fetch Public Data on Mount
   useEffect(() => {
@@ -82,27 +85,43 @@ const App: React.FC = () => {
       try {
         const [
           fetchedBikes,
+          fetchedUnits,
+          fetchedLocations,
           fetchedOffers,
           fetchedReviews,
           fetchedEmployees,
           fetchedSiteContent
         ] = await Promise.all([
           api.bike.getAll(),
-          api.admin.getOffers(),    // Publicly accessible now
-          api.admin.getReviews(),   // Publicly accessible now
-          api.admin.getEmployees(), // Publicly accessible now
-          api.admin.getSiteContent() // Publicly accessible now
+          api.admin.getBikeUnits(),
+          api.admin.getLocations(),
+          api.admin.getOffers(),
+          api.admin.getReviews(),
+          api.admin.getEmployees(),
+          api.admin.getSiteContent()
         ]);
 
-        if (fetchedBikes) setBikes(fetchedBikes);
-        // Merge API offers with local constants (prefer API if same ID, or just append)
-        // Here we just set fetched offers, BUT if fetched is empty or fails, we kept the initial state.
-        // If we want BOTH, we should merge.
+        if (fetchedBikes && fetchedBikes.length > 0) {
+          const sanitizedBikes = fetchedBikes.map((bike: any) => {
+            if (bike.specs?.cc && (bike.specs.cc.includes('Top Speed') || bike.specs.cc.includes('50 km'))) {
+              return {
+                ...bike,
+                specs: { ...bike.specs, cc: 'Unlimited km' }
+              };
+            }
+            return bike;
+          });
+          setBikes(sanitizedBikes);
+        }
+        if (fetchedUnits) {
+          setBikeUnits(fetchedUnits);
+        }
+        if (fetchedLocations && fetchedLocations.length > 0) {
+          setLocations(fetchedLocations);
+        }
         if (fetchedOffers && fetchedOffers.length > 0) {
           setOffers(prev => {
-            // Combine unique offers by code or id
             const combined = [...prev, ...fetchedOffers];
-            // Remove duplicates based on ID
             const unique = Array.from(new Map(combined.map(item => [item.id, item])).values());
             return unique;
           });
@@ -114,7 +133,6 @@ const App: React.FC = () => {
         }
       } catch (error) {
         console.error("Failed to fetch public data", error);
-        // Fallback to initial constants is automatic since state already has them
       }
     };
 
@@ -123,19 +141,21 @@ const App: React.FC = () => {
 
   // Fetch Admin Data on Login
   useEffect(() => {
-    if (isAdminLoggedIn) {
+    if (isAdminLoggedIn || isManagerLoggedIn || isServiceManagerLoggedIn) {
       const fetchAdminData = async () => {
         try {
           const [
             fetchedEnquiries,
             fetchedAdminUsers,
             fetchedApplications,
-            fetchedTransactions
+            fetchedTransactions,
+            fetchedParts
           ] = await Promise.all([
             api.admin.getEnquiries(),
             api.admin.getAdminUsers(),
             api.admin.getApplications(),
-            api.admin.getTransactions()
+            api.admin.getTransactions(),
+            api.admin.getPartsInventory()
           ]);
 
           setEnquiries(fetchedEnquiries);
@@ -148,7 +168,7 @@ const App: React.FC = () => {
       };
       fetchAdminData();
     }
-  }, [isAdminLoggedIn]);
+  }, [isAdminLoggedIn, isManagerLoggedIn, isServiceManagerLoggedIn]);
 
   // Sync URL history and title
   const navigateTo = useCallback((targetView: View, updateHistory = true) => {
@@ -174,7 +194,6 @@ const App: React.FC = () => {
 
     window.addEventListener('popstate', handlePopState);
 
-    // Ensure initial state is stored in history and title is set
     const currentView = getViewFromPath(window.location.pathname, window.location.hash);
     const expectedPath = VIEW_TO_PATH[currentView];
     if (expectedPath && window.location.pathname !== expectedPath && currentView !== 'home') {
@@ -196,7 +215,7 @@ const App: React.FC = () => {
     setIsSearchFormVisible(false);
   };
 
-  const resetToHome = (options: { scrollToTop?: boolean } = {}) => {
+  const resetToHome = useCallback((options: { scrollToTop?: boolean } = {}) => {
     const { scrollToTop = true } = options;
     setSearchParams(null);
     setSelectedBike(null);
@@ -205,178 +224,155 @@ const App: React.FC = () => {
     if (scrollToTop) {
       window.scrollTo(0, 0);
     }
-  };
+  }, [navigateTo]);
 
-  const handleGoHome = () => resetToHome();
-  const handleBookNowRedirect = () => {
+  const handleGoHome = useCallback(() => resetToHome(), [resetToHome]);
+  const handleBookNowRedirect = useCallback(() => {
     navigateTo('home');
     setSearchParams(null);
     setSelectedBike(null);
     setIsSearchFormVisible(true);
-  };
-  const handleGoToAbout = () => navigateTo('about');
-  const handleGoToTariff = () => navigateTo('tariff');
-  const handleGoToOffers = () => navigateTo('offers');
-  const handleGoToPartner = () => navigateTo('partner');
-  const handleGoToHowItWorks = () => navigateTo('howItWorks');
-  const handleGoToFAQ = () => navigateTo('faq');
-  const handleGoToTerms = () => navigateTo('terms');
-  const handleGoToContact = () => navigateTo('contact');
-  const handleGoToLogin = () => navigateTo('login');
-  const handleGoToManagerLogin = () => navigateTo('managerLogin');
-  const handleGoToPrivacyPolicy = () => navigateTo('privacyPolicy');
+  }, [navigateTo]);
+  const handleGoToAbout = useCallback(() => navigateTo('about'), [navigateTo]);
+  const handleGoToTariff = useCallback(() => navigateTo('tariff'), [navigateTo]);
+  const handleGoToOffers = useCallback(() => navigateTo('offers'), [navigateTo]);
+  const handleGoToPartner = useCallback(() => navigateTo('partner'), [navigateTo]);
+  const handleGoToHowItWorks = useCallback(() => navigateTo('howItWorks'), [navigateTo]);
+  const handleGoToFAQ = useCallback(() => navigateTo('faq'), [navigateTo]);
+  const handleGoToTerms = useCallback(() => navigateTo('terms'), [navigateTo]);
+  const handleGoToContact = useCallback(() => navigateTo('contact'), [navigateTo]);
+  const handleGoToLogin = useCallback(() => navigateTo('login'), [navigateTo]);
+  const handleGoToManagerLogin = useCallback(() => navigateTo('managerLogin'), [navigateTo]);
+  const handleGoToPortalAccess = useCallback(() => navigateTo('portalAccess'), [navigateTo]);
+  const handleGoToPrivacyPolicy = useCallback(() => navigateTo('privacyPolicy'), [navigateTo]);
+  const handleGoToCancellationPolicy = useCallback(() => navigateTo('cancellationPolicy'), [navigateTo]);
+  const handleGoToPress = useCallback(() => navigateTo('press'), [navigateTo]);
+  const handleGoToCareers = useCallback(() => navigateTo('careers'), [navigateTo]);
+  const handleGoToFleet = useCallback(() => navigateTo('fleet'), [navigateTo]);
 
-  const handleGoToCancellationPolicy = () => navigateTo('cancellationPolicy');
-  const handleGoToPress = () => navigateTo('press');
-  const handleGoToCareers = () => navigateTo('careers');
-  const handleGoToFleet = () => navigateTo('fleet');
-
-  const showAndScrollToSearchForm = () => {
+  const showAndScrollToSearchForm = useCallback(() => {
     setIsSearchFormVisible(true);
-    // Use a timeout to ensure the element is rendered before scrolling/focusing
     setTimeout(() => {
       const searchForm = document.getElementById('hero-search-form');
       if (searchForm) {
         searchForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        const firstInput = searchForm.querySelector<HTMLInputElement>('button[id="pickup-location-btn"]');
-        if (firstInput) {
-          firstInput.focus();
-        }
+        const firstInput = searchForm.querySelector('input');
+        firstInput?.focus();
       }
     }, 100);
-  };
+  }, []);
 
-  const handleSelectBike = useCallback((bike: Bike) => {
+  const handleSelectBike = (bike: Bike) => {
     setSelectedBike(bike);
     navigateTo('bikeDetail');
-  }, []);
-
-  const handleBookNow = useCallback((bike: Bike, searchParams: SearchParams, addons: { helmet: boolean; insurance: boolean; }, totalFare: number) => {
-    setBookingDetails({ bike, searchParams, addons, totalFare });
-    navigateTo('booking');
-  }, []);
+  };
 
   const handleBackToSearch = () => {
     setSelectedBike(null);
-    setView('searchResults');
-  };
-
-  const handleCouponUsed = (couponCode: string) => {
-    setUsedCoupons(prev => [...prev, couponCode]);
-    setOffers(prevOffers => prevOffers.map(o => o.code === couponCode ? { ...o, totalUses: o.totalUses + 1 } : o));
-  };
-
-  const handlePaymentSuccess = (finalBookingDetails: Omit<BookingDetails, 'bookingId' | 'transactionId'> & { bookingId?: string, transactionId?: string }, usedCouponCode?: string) => {
-    // Use proper IDs from backend/BookingPage or fallbacks if something goes wrong (shouldn't happen with updated BookingPage)
-    const bookingId = finalBookingDetails.bookingId || `RRS-${Date.now()}`;
-    const transactionId = finalBookingDetails.transactionId || `txn_${Date.now().toString(36)}`;
-
-    const newTransaction: Transaction = {
-      id: transactionId,
-      bookingId,
-      customerName: finalBookingDetails.user.userName,
-      amount: finalBookingDetails.totalFare,
-      status: 'Paid', // Or 'Pending' for cash, but UI treats success here.
-      date: new Date().toISOString(),
-    };
-    // Update transactions list locally for immediate feedback (though fresh fetch next admin login will get it too)
-    setTransactions(prev => [newTransaction, ...prev]);
-
-    const fullBookingDetails: BookingDetails = { ...finalBookingDetails, bookingId, transactionId };
-    setConfirmedBooking(fullBookingDetails);
-
-    if (usedCouponCode) {
-      handleCouponUsed(usedCouponCode);
+    if (searchParams) {
+      navigateTo('searchResults');
+    } else {
+      navigateTo('home');
     }
+  };
 
+  const handleBookNow = (bike: Bike, searchParams?: SearchParams) => {
+    const defaultSearchParams: SearchParams = searchParams || {
+      pickupLocation: 'Babusapalya (Main Hub)',
+      pickupDate: new Date().toISOString().split('T')[0],
+      pickupTime: '09:00',
+      dropDate: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+      dropTime: '09:00',
+      city: 'Bangalore'
+    };
+
+    const bookingInfo: Omit<BookingDetails, 'user' | 'bookingId' | 'transactionId'> = {
+      bike: bike,
+      searchParams: defaultSearchParams,
+      addons: {
+        helmet: false,
+        insurance: true
+      },
+      paymentMode: 'ONLINE',
+      baseFare: bike.price.day,
+      platformFee: 0,
+      totalFare: bike.price.day + bike.deposit,
+      totalPayable: bike.price.day + bike.deposit,
+      paymentStatus: 'PENDING',
+    };
+    setBookingDetails(bookingInfo);
+    navigateTo('booking');
+  };
+
+  const handlePaymentSuccess = (confirmedDetails: BookingDetails) => {
+    setConfirmedBooking(confirmedDetails);
+    if (confirmedDetails.couponCode && !usedCoupons.includes(confirmedDetails.couponCode)) {
+      setUsedCoupons(prev => [...prev, confirmedDetails.couponCode!]);
+    }
     navigateTo('confirmation');
+  };
+
+  const handleLoginSuccess = (user: AdminUser) => {
+    setLoggedInUser(user);
+    if (user.role.id === 'generalmanager') {
+      setIsManagerLoggedIn(true);
+      navigateTo('managerDashboard');
+    } else if (user.role.id === 'servicemanager') {
+      setIsServiceManagerLoggedIn(true);
+      navigateTo('serviceManagerDashboard');
+    } else {
+      setIsAdminLoggedIn(true);
+      navigateTo('adminDashboard');
+    }
+  };
+
+  const handleLogout = () => {
+    setIsAdminLoggedIn(false);
+    setIsManagerLoggedIn(false);
+    setIsServiceManagerLoggedIn(false);
+    setLoggedInUser(null);
+    handleGoHome();
   };
 
   const handleReviewSubmit = async (newReview: Omit<Review, 'id' | 'status'>) => {
     try {
-      // Save review directly to database (bypass Edge Function)
-      const { data, error } = await supabase
-        .from('reviews')
-        .insert({
-          name: newReview.name,
-          rating: newReview.rating,
-          text: newReview.text,
-          user_id: null, // Anonymous reviews - no user ID
-          status: 'Pending'
-        })
-        .select()
-        .single();
-
-      if (error) {
-        console.error('Failed to submit review:', error);
-        throw new Error(error.message);
-      }
-
-      // Update local state with the new review
-      const review: Review = {
-        id: data.id.toString(),
-        name: data.name,
-        rating: data.rating,
-        text: data.text,
-        userId: newReview.userId, // Use the userId from the form submission
-        status: data.status
-      };
-
-      setReviews(prev => [review, ...prev]);
-      console.log('Review submitted for moderation:', review);
+      const createdReview = await api.admin.createReview(newReview);
+      setReviews(prev => [createdReview, ...prev]);
     } catch (error) {
-      console.error('Failed to submit review:', error);
-      throw error;
+      console.error("Failed to submit review", error);
     }
   };
 
   const handleApplicationSubmit = async (applicationData: Omit<Application, 'id' | 'submittedAt' | 'status'>) => {
     try {
-      const newApplication: Application = {
-        ...applicationData,
-        id: `app${Date.now()}`,
-        submittedAt: new Date().toISOString(),
-        status: 'New',
-      };
-      await api.admin.createApplication(newApplication);
-      setApplications(prev => [newApplication, ...prev]);
-      console.log('Application submitted:', newApplication);
+      const newApp = await api.admin.createApplication(applicationData);
+      setApplications(prev => [newApp, ...prev]);
     } catch (error) {
-      console.error('Failed to submit application:', error);
+      console.error("Failed to submit application", error);
     }
-  };
-
-  const handleLoginSuccess = (user: AdminUser) => {
-    setLoggedInUser(user);
-    setIsAdminLoggedIn(true);
-    navigateTo('adminDashboard');
-  };
-
-  const handleLogout = () => {
-    setLoggedInUser(null);
-    setIsAdminLoggedIn(false);
-    resetToHome();
   };
 
   const handleCloseWelcomeModal = () => {
     setIsWelcomeModalOpen(false);
+    sessionStorage.setItem('welcomeModalDismissed', 'true');
   };
 
   const handleWelcomeModalBookNow = () => {
-    handleCloseWelcomeModal();
+    setIsWelcomeModalOpen(false);
+    sessionStorage.setItem('welcomeModalDismissed', 'true');
     showAndScrollToSearchForm();
   };
 
   const renderPublicContent = () => {
     switch (view) {
-      case 'howItWorks': return <HowItWorksPage />;
-      case 'partner': return <PartnerPage />;
-      case 'offers': return <OffersPage offers={offers} />;
       case 'about': return <AboutPage />;
-      case 'tariff': return <TariffPage city={selectedCity} onSelectBike={handleSelectBike} bikes={bikes} />;
+      case 'tariff': return <TariffPage bikes={bikes} onSelectBike={handleSelectBike} city={selectedCity} />;
       case 'faq': return <FAQPage />;
       case 'terms': return <TermsPage />;
       case 'contact': return <ContactPage contactEmail={siteContent.contact.email} contactPhone={siteContent.contact.phone} />;
+      case 'offers': return <OffersPage offers={offers} />;
+      case 'partner': return <PartnerPage />;
+      case 'howItWorks': return <HowItWorksPage />;
       case 'privacyPolicy': return <PrivacyPolicyPage />;
       case 'cancellationPolicy': return <CancellationPolicyPage />;
       case 'press': return <PressPage contactEmail={siteContent.contact.email} contactPhone={siteContent.contact.phone} />;
@@ -431,22 +427,81 @@ const App: React.FC = () => {
       );
     }
 
+    if (view === 'portalAccess') {
+      return (
+        <PortalAccessPage
+          onGoToAdminLogin={handleGoToLogin}
+          onGoToManagerLogin={handleGoToManagerLogin}
+          onBackToHome={handleGoHome}
+        />
+      );
+    }
 
     if (view === 'adminDashboard' && isAdminLoggedIn && loggedInUser) {
-      return <AdminDashboard
-        user={loggedInUser}
-        onLogout={handleLogout}
-        bikes={bikes} setBikes={setBikes}
-        locations={locations} setLocations={setLocations}
-        offers={offers} setOffers={setOffers}
-        enquiries={enquiries} setEnquiries={setEnquiries}
-        reviews={reviews} setReviews={setReviews}
-        transactions={transactions} setTransactions={setTransactions}
-        employees={employees} setEmployees={setEmployees}
-        siteContent={siteContent} setSiteContent={setSiteContent}
-        adminUsers={adminUsers} setAdminUsers={setAdminUsers}
-        applications={applications} setApplications={setApplications}
-      />;
+      return (
+        <AdminDashboard
+          user={loggedInUser}
+          onLogout={handleLogout}
+          bikes={bikes} setBikes={setBikes}
+          bikeUnits={bikeUnits} setBikeUnits={setBikeUnits}
+          locations={locations} setLocations={setLocations}
+          offers={offers} setOffers={setOffers}
+          enquiries={enquiries} setEnquiries={setEnquiries}
+          reviews={reviews} setReviews={setReviews}
+          transactions={transactions} setTransactions={setTransactions}
+          employees={employees} setEmployees={setEmployees}
+          siteContent={siteContent} setSiteContent={setSiteContent}
+          adminUsers={adminUsers} setAdminUsers={setAdminUsers}
+          applications={applications} setApplications={setApplications}
+        />
+      );
+    }
+
+    if (view === 'managerDashboard' && isManagerLoggedIn && loggedInUser) {
+      return (
+        <ManagerDashboard
+          user={loggedInUser}
+          onLogout={handleLogout}
+          bikes={bikes} setBikes={setBikes}
+          bikeUnits={bikeUnits} setBikeUnits={setBikeUnits}
+          locations={locations} setLocations={setLocations}
+          offers={offers} setOffers={setOffers}
+          enquiries={enquiries} setEnquiries={setEnquiries}
+          reviews={reviews} setReviews={setReviews}
+          transactions={transactions} setTransactions={setTransactions}
+          employees={employees} setEmployees={setEmployees}
+          siteContent={siteContent} setSiteContent={setSiteContent}
+          adminUsers={adminUsers} setAdminUsers={setAdminUsers}
+          applications={applications} setApplications={setApplications}
+        />
+      );
+    }
+
+    if (view === 'serviceManagerDashboard' && isServiceManagerLoggedIn && loggedInUser) {
+      return (
+        <ServiceManagerDashboard
+          user={loggedInUser}
+          onLogout={handleGoHome}
+          bikes={bikes}
+          bikeUnits={bikeUnits}
+          onUpdateBike={async (id, data) => {
+            try {
+              const updated = await api.admin.updateBike(id, data);
+              setBikes(prev => prev.map(b => b.id === id ? { ...b, ...updated } : b));
+            } catch (error) {
+              console.error('Failed to update bike from service hub:', error);
+            }
+          }}
+          onUpdateUnit={async (id, data) => {
+            try {
+              const updated = await api.admin.updateBikeUnit(id, data);
+              setBikeUnits(prev => prev.map(u => u.id === id ? { ...u, ...updated } : u));
+            } catch (error) {
+              console.error('Failed to update unit from service hub:', error);
+            }
+          }}
+        />
+      );
     }
 
     return (
@@ -464,8 +519,10 @@ const App: React.FC = () => {
           onGoToHowItWorks={handleGoToHowItWorks}
           onGoToContact={handleGoToContact}
           onGoToLogin={handleGoToLogin}
+          onGoToManagerLogin={handleGoToManagerLogin}
+          onGoToPortalAccess={handleGoToPortalAccess}
           onGoToFleet={handleGoToFleet}
-          isAdminLoggedIn={isAdminLoggedIn}
+          isAdminLoggedIn={isAdminLoggedIn || isManagerLoggedIn || isServiceManagerLoggedIn}
           onLogout={handleLogout}
         />
         <main className={view !== 'home' ? 'pt-20 min-h-[70vh]' : ''}>
@@ -485,7 +542,9 @@ const App: React.FC = () => {
           onGoToFleet={handleGoToFleet}
           onGoToLogin={handleGoToLogin}
           onGoToManagerLogin={handleGoToManagerLogin}
-          contactEmail={siteContent.contact.email} contactPhone={siteContent.contact.phone} />
+          contactEmail={siteContent.contact.email}
+          contactPhone={siteContent.contact.phone}
+        />
 
         <WelcomeModal
           isOpen={isWelcomeModalOpen && view === 'home'}
@@ -494,14 +553,16 @@ const App: React.FC = () => {
         />
       </>
     );
-  }
+  };
 
   return (
-    <div className="bg-white font-sans text-primary overflow-x-hidden">
-      <Suspense fallback={<LoadingSpinner />}>
-        {renderContent()}
-      </Suspense>
-    </div>
+    <ErrorBoundary>
+      <div className="bg-white font-sans text-primary overflow-x-hidden">
+        <Suspense fallback={<LoadingSpinner />}>
+          {renderContent()}
+        </Suspense>
+      </div>
+    </ErrorBoundary>
   );
 };
 

@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { type Bike, type SearchParams } from '../types';
 import BikeCard from './BikeCard';
-import { ChevronLeftIcon, ChevronRightIcon, ShieldCheckIcon, SupportIcon, CogIcon, CalendarIcon, ClockIcon } from './icons/Icons';
+import { ChevronLeftIcon, ChevronRightIcon, ShieldCheckIcon, SupportIcon, CogIcon } from './icons/Icons';
 import Card from './Card';
 import { calculateFare } from '../src/utils/pricing';
 
@@ -80,7 +80,7 @@ const BookingWidget: React.FC<{ bike: Bike, searchParams: SearchParams | null, o
         };
     };
 
-    const [currentSearchParams, setCurrentSearchParams] = useState<SearchParams>(getDefaultSearchParams());
+    const [currentSearchParams] = useState<SearchParams>(getDefaultSearchParams());
     const [addons, setAddons] = useState({ helmet: false, insurance: false });
 
     const totalFare = useMemo(() => {
@@ -96,8 +96,7 @@ const BookingWidget: React.FC<{ bike: Bike, searchParams: SearchParams | null, o
         return result.totalPayable || result.baseFare;
     }, [bike, currentSearchParams, addons]);
 
-
-    const isBookable = bike.availability !== 'Unavailable';
+    const isBookable = bike.availability !== 'Unavailable' && bike.availability !== 'Coming Soon' && bike.type === 'Electric';
 
     return (
         <Card className="p-7 sticky top-28 border border-[#EAEFF4] shadow-[0_10px_35px_-5px_rgba(0,0,0,0.06)] rounded-3xl bg-white">
@@ -170,6 +169,9 @@ const BookingWidget: React.FC<{ bike: Bike, searchParams: SearchParams | null, o
                         <span className="text-emerald-600">+₹100</span>
                     </label>
                 </div>
+                <p className="text-[10px] text-gray-500 mt-2 italic px-1">
+                    *Helmet and basic maintenance support included with all bookings.
+                </p>
             </div>
 
             {/* Total Fare & CTA */}
