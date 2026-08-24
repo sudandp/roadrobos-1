@@ -46,9 +46,12 @@ const ReportsPanel: React.FC<ReportsPanelProps> = () => {
         setLoading(true);
         api.admin.getReportsData(filterParams)
             .then(data => {
-                setReportData(data);
+                setReportData(data || { revenueItems: [], bookingVolume: [] });
             })
-            .catch(console.error)
+            .catch(err => {
+                console.error('Error fetching reports data:', err);
+                setReportData({ revenueItems: [], bookingVolume: [] });
+            })
             .finally(() => {
                 setTimeout(() => {
                     setLoading(false);
@@ -56,37 +59,17 @@ const ReportsPanel: React.FC<ReportsPanelProps> = () => {
             });
     }, [filterParams]);
 
-    // Sample Demonstration Data for when DB is fresh / has no matching entries in current range
-    const demoChartData = useMemo(() => {
-        const daysInMonth = 28;
-        const result = [];
-        const baseRev = [3200, 4500, 2800, 5200, 6800, 8400, 7900, 4100, 5600, 6200, 7800, 9100, 8500, 6300];
-        for (let i = 1; i <= daysInMonth; i++) {
-            const rev = baseRev[(i - 1) % baseRev.length] + Math.floor((i * 137) % 1500);
-            const bookings = Math.max(2, Math.round(rev / 1100));
-            result.push({
-                name: `Day ${i}`,
-                dayNumber: i,
-                revenue: rev,
-                bookings: bookings
-            });
-        }
-        return result;
-    }, []);
-
-    // 1. Process Data for Chart
+    // 1. Process Live Data for Chart
     const chartData = useMemo(() => {
-        const hasDbData = reportData.revenueItems.length > 0 || reportData.bookingVolume.length > 0;
-        
-        if (!hasDbData) {
-            // Provide realistic sample dataset so charts are always populated and visual
-            return demoChartData;
+        if (!reportData.revenueItems.length && !reportData.bookingVolume.length) {
+            return [];
         }
 
         const dataMap = new Map<string, { name: string; revenue: number; bookings: number }>();
 
         // Process Revenue Items
         reportData.revenueItems.forEach(item => {
+            if (!item.date) return;
             const date = new Date(item.date);
             let key = '';
             let label = '';
@@ -94,6 +77,9 @@ const ReportsPanel: React.FC<ReportsPanelProps> = () => {
             if (filterParams.year && !filterParams.month && !filterParams.startDate) {
                 key = `${date.getMonth()}`;
                 label = date.toLocaleString('default', { month: 'short' });
+            } else if (filterParams.year && filterParams.month && filterParams.day) {
+                key = `${date.getHours()}:00`;
+                label = `${date.getHours()}:00`;
             } else {
                 key = date.toISOString().split('T')[0];
                 label = `Day ${date.getDate()}`;
@@ -101,12 +87,13 @@ const ReportsPanel: React.FC<ReportsPanelProps> = () => {
             }
 
             const existing = dataMap.get(key) || { name: label, revenue: 0, bookings: 0 };
-            existing.revenue += item.amount;
+            existing.revenue += Number(item.amount) || 0;
             dataMap.set(key, existing);
         });
 
         // Process Booking Volume
         reportData.bookingVolume.forEach(item => {
+            if (!item.created_at) return;
             const date = new Date(item.created_at);
             let key = '';
             let label = '';
@@ -114,6 +101,9 @@ const ReportsPanel: React.FC<ReportsPanelProps> = () => {
             if (filterParams.year && !filterParams.month && !filterParams.startDate) {
                 key = `${date.getMonth()}`;
                 label = date.toLocaleString('default', { month: 'short' });
+            } else if (filterParams.year && filterParams.month && filterParams.day) {
+                key = `${date.getHours()}:00`;
+                label = `${date.getHours()}:00`;
             } else {
                 key = date.toISOString().split('T')[0];
                 label = `Day ${date.getDate()}`;
@@ -125,23 +115,30 @@ const ReportsPanel: React.FC<ReportsPanelProps> = () => {
             dataMap.set(key, existing);
         });
 
-        const sorted = Array.from(dataMap.entries())
+        return Array.from(dataMap.entries())
             .sort((a, b) => a[0].localeCompare(b[0]))
             .map(entry => entry[1]);
-
-        return sorted.length > 0 ? sorted : demoChartData;
-    }, [reportData, filterParams, demoChartData]);
+    }, [reportData, filterParams]);
 
     const totalCalculatedRevenue = useMemo(() => {
-        return chartData.reduce((acc, item) => acc + item.revenue, 0);
-    }, [chartData]);
+        return reportData.revenueItems.reduce((acc, item) => acc + (Number(item.amount) || 0), 0);
+    }, [reportData]);
 
     const totalCalculatedBookings = useMemo(() => {
-        return chartData.reduce((acc, item) => acc + item.bookings, 0);
-    }, [chartData]);
+        return reportData.bookingVolume.length;
+    }, [reportData]);
+
+    const avgTicketValue = useMemo(() => {
+        return totalCalculatedBookings > 0 ? Math.round(totalCalculatedRevenue / totalCalculatedBookings) : 0;
+    }, [totalCalculatedRevenue, totalCalculatedBookings]);
 
     // 2. Export to Excel
     const exportToExcel = async () => {
+        if (chartData.length === 0) {
+            alert('No report data available to export for the selected period.');
+            return;
+        }
+
         const workbook = new ExcelJS.Workbook();
         const worksheet = workbook.addWorksheet('Report Data');
 
@@ -170,6 +167,11 @@ const ReportsPanel: React.FC<ReportsPanelProps> = () => {
 
     // 3. Export to PDF
     const exportToPDF = async () => {
+        if (chartData.length === 0) {
+            alert('No report data available to export for the selected period.');
+            return;
+        }
+
         const { jsPDF } = await import('jspdf');
         await import('jspdf-autotable');
 
@@ -247,7 +249,7 @@ const ReportsPanel: React.FC<ReportsPanelProps> = () => {
                         <div>
                             <span className="text-xs font-bold uppercase tracking-wider text-[#7C8FAC]">Avg. Ticket Value</span>
                             <h3 className="text-2xl font-extrabold text-indigo-600 mt-1">
-                                ₹{totalCalculatedBookings > 0 ? Math.round(totalCalculatedRevenue / totalCalculatedBookings).toLocaleString() : 0}
+                                ₹{avgTicketValue.toLocaleString()}
                             </h3>
                         </div>
                         <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold">
@@ -272,31 +274,41 @@ const ReportsPanel: React.FC<ReportsPanelProps> = () => {
                     </div>
                     
                     <div className="h-72 w-full min-h-[280px]">
-                        <ResponsiveContainer width="100%" height={280}>
-                            <BarChart data={chartData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-                                <defs>
-                                    <linearGradient id="barRevGrad" x1="0" y1="0" x2="0" y2="1">
-                                        <stop offset="0%" stopColor="#084C3E" stopOpacity={1} />
-                                        <stop offset="100%" stopColor="#13DEB9" stopOpacity={0.8} />
-                                    </linearGradient>
-                                </defs>
-                                <CartesianGrid strokeDasharray="3 3" stroke="#EAEFF4" vertical={false} />
-                                <XAxis dataKey="name" stroke="#7C8FAC" fontSize={11} tickLine={false} axisLine={{ stroke: '#EAEFF4' }} />
-                                <YAxis stroke="#7C8FAC" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(val) => `₹${val}`} />
-                                <Tooltip
-                                    contentStyle={{
-                                        backgroundColor: '#FFFFFF',
-                                        borderRadius: '12px',
-                                        border: '1px solid #EAEFF4',
-                                        boxShadow: '0 8px 24px rgba(0,0,0,0.08)',
-                                        fontSize: '12px',
-                                        fontWeight: 'bold',
-                                    }}
-                                    formatter={(value: any) => [`₹${Number(value || 0).toLocaleString()}`, 'Revenue']}
-                                />
-                                <Bar dataKey="revenue" fill="url(#barRevGrad)" radius={[6, 6, 0, 0]} maxBarSize={28} />
-                            </BarChart>
-                        </ResponsiveContainer>
+                        {chartData.length === 0 ? (
+                            <div className="h-full w-full flex flex-col items-center justify-center text-center p-6 bg-[#F8FAFC] rounded-2xl border border-dashed border-[#EAEFF4]">
+                                <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-2xl mb-2">
+                                    📊
+                                </div>
+                                <h4 className="text-sm font-bold text-[#2A3547]">No Revenue Records Found</h4>
+                                <p className="text-xs text-[#7C8FAC] mt-1">No completed transactions found for the selected period.</p>
+                            </div>
+                        ) : (
+                            <ResponsiveContainer width="100%" height={280}>
+                                <BarChart data={chartData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
+                                    <defs>
+                                        <linearGradient id="barRevGrad" x1="0" y1="0" x2="0" y2="1">
+                                            <stop offset="0%" stopColor="#084C3E" stopOpacity={1} />
+                                            <stop offset="100%" stopColor="#13DEB9" stopOpacity={0.8} />
+                                        </linearGradient>
+                                    </defs>
+                                    <CartesianGrid strokeDasharray="3 3" stroke="#EAEFF4" vertical={false} />
+                                    <XAxis dataKey="name" stroke="#7C8FAC" fontSize={11} tickLine={false} axisLine={{ stroke: '#EAEFF4' }} />
+                                    <YAxis stroke="#7C8FAC" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(val) => `₹${val}`} />
+                                    <Tooltip
+                                        contentStyle={{
+                                            backgroundColor: '#FFFFFF',
+                                            borderRadius: '12px',
+                                            border: '1px solid #EAEFF4',
+                                            boxShadow: '0 8px 24px rgba(0,0,0,0.08)',
+                                            fontSize: '12px',
+                                            fontWeight: 'bold',
+                                        }}
+                                        formatter={(value: any) => [`₹${Number(value || 0).toLocaleString()}`, 'Revenue']}
+                                    />
+                                    <Bar dataKey="revenue" fill="url(#barRevGrad)" radius={[6, 6, 0, 0]} maxBarSize={28} />
+                                </BarChart>
+                            </ResponsiveContainer>
+                        )}
                     </div>
                 </Card>
 
@@ -313,40 +325,50 @@ const ReportsPanel: React.FC<ReportsPanelProps> = () => {
                     </div>
                     
                     <div className="h-72 w-full min-h-[280px]">
-                        <ResponsiveContainer width="100%" height={280}>
-                            <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                                <defs>
-                                    <linearGradient id="areaBookGrad" x1="0" y1="0" x2="0" y2="1">
-                                        <stop offset="0%" stopColor="#03C9D7" stopOpacity={0.35} />
-                                        <stop offset="100%" stopColor="#03C9D7" stopOpacity={0.0} />
-                                    </linearGradient>
-                                </defs>
-                                <CartesianGrid strokeDasharray="3 3" stroke="#EAEFF4" vertical={false} />
-                                <XAxis dataKey="name" stroke="#7C8FAC" fontSize={11} tickLine={false} axisLine={{ stroke: '#EAEFF4' }} />
-                                <YAxis stroke="#7C8FAC" fontSize={11} tickLine={false} axisLine={false} />
-                                <Tooltip
-                                    contentStyle={{
-                                        backgroundColor: '#FFFFFF',
-                                        borderRadius: '12px',
-                                        border: '1px solid #EAEFF4',
-                                        boxShadow: '0 8px 24px rgba(0,0,0,0.08)',
-                                        fontSize: '12px',
-                                        fontWeight: 'bold',
-                                    }}
-                                    formatter={(value: any) => [`${value} Bookings`, 'Volume']}
-                                />
-                                <Area
-                                    type="monotone"
-                                    dataKey="bookings"
-                                    stroke="#03C9D7"
-                                    strokeWidth={3}
-                                    fill="url(#areaBookGrad)"
-                                    dot={{ fill: '#03C9D7', r: 3, strokeWidth: 2, stroke: '#FFFFFF' }}
-                                    activeDot={{ r: 6 }}
-                                    name="Bookings"
-                                />
-                            </AreaChart>
-                        </ResponsiveContainer>
+                        {chartData.length === 0 ? (
+                            <div className="h-full w-full flex flex-col items-center justify-center text-center p-6 bg-[#F8FAFC] rounded-2xl border border-dashed border-[#EAEFF4]">
+                                <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-2xl mb-2">
+                                    🏍️
+                                </div>
+                                <h4 className="text-sm font-bold text-[#2A3547]">No Bookings Recorded</h4>
+                                <p className="text-xs text-[#7C8FAC] mt-1">No ride reservations found for the selected period.</p>
+                            </div>
+                        ) : (
+                            <ResponsiveContainer width="100%" height={280}>
+                                <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                                    <defs>
+                                        <linearGradient id="areaBookGrad" x1="0" y1="0" x2="0" y2="1">
+                                            <stop offset="0%" stopColor="#03C9D7" stopOpacity={0.35} />
+                                            <stop offset="100%" stopColor="#03C9D7" stopOpacity={0.0} />
+                                        </linearGradient>
+                                    </defs>
+                                    <CartesianGrid strokeDasharray="3 3" stroke="#EAEFF4" vertical={false} />
+                                    <XAxis dataKey="name" stroke="#7C8FAC" fontSize={11} tickLine={false} axisLine={{ stroke: '#EAEFF4' }} />
+                                    <YAxis stroke="#7C8FAC" fontSize={11} tickLine={false} axisLine={false} />
+                                    <Tooltip
+                                        contentStyle={{
+                                            backgroundColor: '#FFFFFF',
+                                            borderRadius: '12px',
+                                            border: '1px solid #EAEFF4',
+                                            boxShadow: '0 8px 24px rgba(0,0,0,0.08)',
+                                            fontSize: '12px',
+                                            fontWeight: 'bold',
+                                        }}
+                                        formatter={(value: any) => [`${value} Bookings`, 'Volume']}
+                                    />
+                                    <Area
+                                        type="monotone"
+                                        dataKey="bookings"
+                                        stroke="#03C9D7"
+                                        strokeWidth={3}
+                                        fill="url(#areaBookGrad)"
+                                        dot={{ fill: '#03C9D7', r: 3, strokeWidth: 2, stroke: '#FFFFFF' }}
+                                        activeDot={{ r: 6 }}
+                                        name="Bookings"
+                                    />
+                                </AreaChart>
+                            </ResponsiveContainer>
+                        )}
                     </div>
                 </Card>
             </div>
