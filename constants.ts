@@ -9,7 +9,7 @@ export const bikes: Bike[] = [
     images: bikeImages.zeeoneevasilver, // Silver variant
     type: 'Electric',
     specs: { cc: 'Unlimited km', transmission: 'Automatic' },
-    price: { hour: 35, day: 450, week: 1850, month: 6999, quarterly: 35000, yearly: 70000 },
+    price: { hour: 45, day: 450, week: 1850, month: 6999, quarterly: 35000, yearly: 70000 },
     minBookingDur: { hour: 10, day: 1 },
     kmLimit: { hour: 10, day: 120, week: 700, month: 2500 },
     excessKmCharge: 4,
@@ -25,7 +25,7 @@ export const bikes: Bike[] = [
     images: bikeImages.zeeoneevaered, // Red variant
     type: 'Electric',
     specs: { cc: 'Unlimited km', transmission: 'Automatic' },
-    price: { hour: 35, day: 450, week: 1850, month: 6999, quarterly: 35000, yearly: 70000 },
+    price: { hour: 45, day: 450, week: 1850, month: 6999, quarterly: 35000, yearly: 70000 },
     minBookingDur: { hour: 10, day: 1 },
     kmLimit: { hour: 10, day: 120, week: 700, month: 2500 },
     excessKmCharge: 4,
@@ -41,7 +41,7 @@ export const bikes: Bike[] = [
     images: bikeImages.zeeoneevaeblue, // Blue variant
     type: 'Electric',
     specs: { cc: 'Unlimited km', transmission: 'Automatic' },
-    price: { hour: 35, day: 450, week: 1850, month: 6999, quarterly: 35000, yearly: 70000 },
+    price: { hour: 45, day: 450, week: 1850, month: 6999, quarterly: 35000, yearly: 70000 },
     minBookingDur: { hour: 10, day: 1 },
     kmLimit: { hour: 10, day: 120, week: 700, month: 2500 },
     excessKmCharge: 4,
@@ -57,7 +57,7 @@ export const bikes: Bike[] = [
     images: bikeImages.zeeoneevaewhite, // White variant
     type: 'Electric',
     specs: { cc: 'Unlimited km', transmission: 'Automatic' },
-    price: { hour: 35, day: 450, week: 1850, month: 6999, quarterly: 35000, yearly: 70000 },
+    price: { hour: 45, day: 450, week: 1850, month: 6999, quarterly: 35000, yearly: 70000 },
     minBookingDur: { hour: 10, day: 1 },
     kmLimit: { hour: 10, day: 120, week: 700, month: 2500 },
     excessKmCharge: 4,
@@ -73,7 +73,7 @@ export const bikes: Bike[] = [
     images: bikeImages.zeeoneevaeblack, // Black variant
     type: 'Electric',
     specs: { cc: 'Unlimited km', transmission: 'Automatic' },
-    price: { hour: 35, day: 450, week: 1850, month: 6999, quarterly: 35000, yearly: 70000 },
+    price: { hour: 45, day: 450, week: 1850, month: 6999, quarterly: 35000, yearly: 70000 },
     minBookingDur: { hour: 10, day: 1 },
     kmLimit: { hour: 10, day: 120, week: 700, month: 2500 },
     excessKmCharge: 4,
@@ -531,7 +531,7 @@ export const transactionsData: Transaction[] = [
 
 export const initialSiteContent: SiteContent = {
   home: {
-    heroTitleTemplate: 'Rent Bikes in [city] — From ₹35/hr',
+    heroTitleTemplate: 'Rent Bikes in [city] — From ₹45/hour',
     heroSubtitle: 'Hourly, daily & monthly rentals. Doorstep pickup, verified bikes & optional insurance.'
   },
   contact: {
