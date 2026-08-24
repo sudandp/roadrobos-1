@@ -616,140 +616,108 @@ const DashboardHomePanel: React.FC<{
     const liveRevenue = useMemo(() => {
         const paidTxns = transactions.filter(t => t.status === 'Paid');
         const paidSum = paidTxns.reduce((sum, t) => sum + (t.amount || 0), 0);
-        return paidSum > 0 ? paidSum : (stats.totalRevenue || 93438);
+        return paidSum > 0 ? paidSum : (stats.totalRevenue || 0);
     }, [transactions, stats.totalRevenue]);
 
     const liveBookingsCount = useMemo(() => {
-        return transactions.length > 0 ? transactions.length : (stats.totalBookings || 3246);
+        return stats.totalBookings || transactions.length || 0;
     }, [transactions, stats.totalBookings]);
 
     const liveFleetUtilization = useMemo(() => {
-        if (bikes.length === 0) return stats.fleetUtilization || 83;
+        if (bikes.length === 0) return stats.fleetUtilization || 0;
         const active = bikes.filter(b => b.availability !== 'Available').length;
-        return Math.round((active / bikes.length) * 100) || 83;
+        return Math.round((active / bikes.length) * 100) || stats.fleetUtilization || 0;
     }, [bikes, stats.fleetUtilization]);
 
     // Live Real-Time Monthly Sales Overview
     const salesOverviewData = useMemo(() => {
-        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'];
-        const monthCounts = new Array(6).fill(0);
-        const monthRevs = new Array(6).fill(0);
+        const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        const now = new Date();
+        const currentYear = now.getFullYear();
+        const currentMonth = now.getMonth();
+
+        // 6 months sliding window ending at current month
+        const displayMonths: { month: string; monthIndex: number; year: number }[] = [];
+        for (let i = 5; i >= 0; i--) {
+            const d = new Date(currentYear, currentMonth - i, 1);
+            displayMonths.push({
+                month: monthNames[d.getMonth()],
+                monthIndex: d.getMonth(),
+                year: d.getFullYear()
+            });
+        }
+
+        const monthCounts: Record<string, number> = {};
+        const monthRevs: Record<string, number> = {};
 
         transactions.forEach(t => {
-            const d = new Date(t.date || Date.now());
-            const m = d.getMonth();
-            if (m >= 0 && m < 6) {
-                monthCounts[m] += 1;
-                if (t.status === 'Paid') {
-                    monthRevs[m] += (t.amount || 0);
-                }
+            if (!t.date) return;
+            const d = new Date(t.date);
+            const key = `${d.getFullYear()}-${d.getMonth()}`;
+            monthCounts[key] = (monthCounts[key] || 0) + 1;
+            if (t.status === 'Paid') {
+                monthRevs[key] = (monthRevs[key] || 0) + (t.amount || 0);
             }
         });
 
-        const hasLive = monthCounts.some(c => c > 0) || monthRevs.some(r => r > 0);
-        if (!hasLive) {
-            return [
-                { month: 'Jan', ample: 355, pixel: 260 },
-                { month: 'Feb', ample: 390, pixel: 240 },
-                { month: 'Mar', ample: 310, pixel: 325 },
-                { month: 'Apr', ample: 360, pixel: 190 },
-                { month: 'May', ample: 395, pixel: 280 },
-                { month: 'Jun', ample: 340, pixel: 310 },
-            ];
-        }
-
-        return months.map((m, idx) => ({
-            month: m,
-            ample: monthRevs[idx] > 0 ? Math.round(monthRevs[idx] / 100) : (monthCounts[idx] * 120 || 320),
-            pixel: Math.round((monthRevs[idx] > 0 ? monthRevs[idx] / 100 : 300) * 0.75 + 50)
-        }));
+        return displayMonths.map(({ month, monthIndex, year }) => {
+            const key = `${year}-${monthIndex}`;
+            return {
+                month,
+                revenue: monthRevs[key] || 0,
+                bookings: monthCounts[key] || 0
+            };
+        });
     }, [transactions]);
 
     // Semi-circular gauge data for Total Sales
     const totalSalesGaugeData = useMemo(() => {
-        const pct = Math.min(100, Math.max(10, liveFleetUtilization));
+        const pct = Math.min(100, Math.max(0, liveFleetUtilization));
         return [
-            { name: 'Completed', value: pct, color: '#03C9D7' },
-            { name: 'Remaining', value: 100 - pct, color: '#EAEFF4' },
+            { name: 'Completed', value: pct || 0, color: '#03C9D7' },
+            { name: 'Remaining', value: Math.max(0, 100 - pct), color: '#EAEFF4' },
         ];
     }, [liveFleetUtilization]);
 
     // Live Real-Time Product Performance Rows
     const productPerformanceRows = useMemo(() => {
-        if (transactions && transactions.length > 0) {
-            const bgColors = [
-                'from-amber-400 to-orange-500',
-                'from-blue-500 to-indigo-600',
-                'from-cyan-400 to-teal-500',
-                'from-rose-400 to-pink-500',
-                'from-emerald-400 to-teal-600'
-            ];
-
-            return transactions.slice(0, 5).map((txn, idx) => {
-                const initials = (txn.customerName || 'Customer').split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase() || 'CU';
-                const priority = txn.status === 'Paid' ? 'High' : txn.status === 'Pending' ? 'Medium' : 'Low';
-                const priorityColor = txn.status === 'Paid' 
-                    ? 'bg-[#03C9D7]/15 text-[#03C9D7]' 
-                    : txn.status === 'Pending' 
-                    ? 'bg-[#FFAE1F]/15 text-[#FFAE1F]' 
-                    : 'bg-[#FA896B]/15 text-[#FA896B]';
-
-                return {
-                    avatar: initials,
-                    avatarBg: bgColors[idx % bgColors.length],
-                    name: txn.customerName || 'Customer',
-                    role: txn.bookingId || `ID: #${(txn.id || '').slice(0, 8)}`,
-                    project: txn.payment_method === 'cash' ? 'Cash Hub Rental' : 'Online Razorpay',
-                    priority: priority,
-                    priorityColor: priorityColor,
-                    budget: `₹${(txn.amount || 0).toLocaleString()}`
-                };
-            });
+        if (!transactions || transactions.length === 0) {
+            return [];
         }
 
-        return [
-            {
-                avatar: 'SJ',
-                avatarBg: 'from-amber-400 to-orange-500',
-                name: 'Sunil Joshi',
-                role: 'Web Designer',
-                project: 'Elite Admin',
-                priority: 'Low',
-                priorityColor: 'bg-[#FA896B]/15 text-[#FA896B]',
-                budget: '₹3.9k'
-            },
-            {
-                avatar: 'AM',
-                avatarBg: 'from-blue-500 to-indigo-600',
-                name: 'Andrew McDownland',
-                role: 'Project Manager',
-                project: 'Real Homes WP Theme',
-                priority: 'Medium',
-                priorityColor: 'bg-[#FFAE1F]/15 text-[#FFAE1F]',
-                budget: '₹24.5k'
-            },
-            {
-                avatar: 'CJ',
-                avatarBg: 'from-cyan-400 to-teal-500',
-                name: 'Christopher Jamil',
-                role: 'Lead Dev',
-                project: 'MedicalPro WP Theme',
-                priority: 'High',
-                priorityColor: 'bg-[#03C9D7]/15 text-[#03C9D7]',
-                budget: '₹12.8k'
-            },
-            {
-                avatar: 'NJ',
-                avatarBg: 'from-rose-400 to-pink-500',
-                name: 'Nirav Joshi',
-                role: 'Frontend Engineer',
-                project: 'Hosting Press HTML',
-                priority: 'Critical',
-                priorityColor: 'bg-rose-500/15 text-rose-500',
-                budget: '₹2.4k'
-            }
+        const bgColors = [
+            'from-amber-400 to-orange-500',
+            'from-blue-500 to-indigo-600',
+            'from-cyan-400 to-teal-500',
+            'from-rose-400 to-pink-500',
+            'from-emerald-400 to-teal-600'
         ];
+
+        return transactions.slice(0, 5).map((txn, idx) => {
+            const initials = (txn.customerName || 'Customer').split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase() || 'CU';
+            const priority = txn.status === 'Paid' ? 'Paid' : txn.status === 'Pending' ? 'Pending' : 'Failed';
+            const priorityColor = txn.status === 'Paid' 
+                ? 'bg-[#03C9D7]/15 text-[#03C9D7]' 
+                : txn.status === 'Pending' 
+                ? 'bg-[#FFAE1F]/15 text-[#FFAE1F]' 
+                : 'bg-[#FA896B]/15 text-[#FA896B]';
+
+            return {
+                avatar: initials,
+                avatarBg: bgColors[idx % bgColors.length],
+                name: txn.customerName || 'Customer',
+                role: txn.bookingId || `ID: #${(txn.id || '').slice(0, 8)}`,
+                project: txn.payment_method === 'cash' ? 'Cash Hub Rental' : 'Online Razorpay',
+                priority: priority,
+                priorityColor: priorityColor,
+                budget: `₹${(txn.amount || 0).toLocaleString()}`
+            };
+        });
     }, [transactions]);
+
+    const currentPeriodLabel = useMemo(() => {
+        return new Date().toLocaleString('default', { month: 'long', year: 'numeric' });
+    }, []);
 
     return (
         <div className="space-y-6">
@@ -841,10 +809,10 @@ const DashboardHomePanel: React.FC<{
                             </div>
                             <div className="flex items-center gap-4 text-xs font-bold">
                                 <span className="flex items-center gap-1.5 text-[#2A3547]">
-                                    <span className="w-2.5 h-2.5 rounded-full bg-[#03C9D7]"></span> Ample
+                                    <span className="w-2.5 h-2.5 rounded-full bg-[#03C9D7]"></span> Revenue (₹)
                                 </span>
                                 <span className="flex items-center gap-1.5 text-[#2A3547]">
-                                    <span className="w-2.5 h-2.5 rounded-full bg-[#FA896B]"></span> Pixel Admin
+                                    <span className="w-2.5 h-2.5 rounded-full bg-[#FA896B]"></span> Bookings
                                 </span>
                             </div>
                         </div>
@@ -863,8 +831,8 @@ const DashboardHomePanel: React.FC<{
                                             fontSize: '12px'
                                         }}
                                     />
-                                    <Bar dataKey="ample" fill="#03C9D7" radius={[6, 6, 0, 0]} maxBarSize={18} />
-                                    <Bar dataKey="pixel" fill="#FA896B" radius={[6, 6, 0, 0]} maxBarSize={18} />
+                                    <Bar dataKey="revenue" name="Revenue (₹)" fill="#03C9D7" radius={[6, 6, 0, 0]} maxBarSize={18} />
+                                    <Bar dataKey="bookings" name="Bookings" fill="#FA896B" radius={[6, 6, 0, 0]} maxBarSize={18} />
                                 </BarChart>
                             </ResponsiveContainer>
                         </div>
@@ -881,7 +849,7 @@ const DashboardHomePanel: React.FC<{
                             <div className="flex justify-between items-center mb-2">
                                 <h3 className="text-base font-extrabold text-[#2A3547]">Total Sales</h3>
                                 <span className="px-3 py-1 rounded-xl text-xs font-bold text-[#5A6A85] bg-[#F4F7FB] border border-[#EAEFF4]">
-                                    March 2026 ▾
+                                    {currentPeriodLabel}
                                 </span>
                             </div>
 
@@ -914,7 +882,7 @@ const DashboardHomePanel: React.FC<{
                             </ResponsiveContainer>
                             <div className="absolute inset-0 top-12 flex flex-col items-center justify-center pointer-events-none">
                                 <span className="text-2xl font-black text-[#2A3547]">{liveFleetUtilization}%</span>
-                                <span className="text-[10px] font-bold text-[#03C9D7] uppercase tracking-wider">Target Achieved</span>
+                                <span className="text-[10px] font-bold text-[#03C9D7] uppercase tracking-wider">Fleet Utilization</span>
                             </div>
                         </div>
 
@@ -923,7 +891,7 @@ const DashboardHomePanel: React.FC<{
                                 <span className="w-2.5 h-2.5 rounded-full bg-[#03C9D7]"></span>
                                 Active Subscriptions
                             </span>
-                            <span className="font-bold text-[#2A3547]">₹{(liveRevenue * 1.4).toLocaleString()}</span>
+                            <span className="font-bold text-[#2A3547]">₹{liveRevenue.toLocaleString()}</span>
                         </div>
                     </div>
                 </div>
@@ -933,11 +901,11 @@ const DashboardHomePanel: React.FC<{
                     <div className="rounded-3xl bg-white p-6 border border-[#EAEFF4] shadow-xs h-full flex flex-col justify-between">
                         <div className="flex justify-between items-center mb-4">
                             <div>
-                                <h3 className="text-base font-extrabold text-[#2A3547]">Product Performance</h3>
-                                <p className="text-xs text-[#7C8FAC]">Fleet & project revenue assignment</p>
+                                <h3 className="text-base font-extrabold text-[#2A3547]">Recent Customer Transactions</h3>
+                                <p className="text-xs text-[#7C8FAC]">Fleet & rental revenue records</p>
                             </div>
                             <span className="px-3 py-1 rounded-xl text-xs font-bold text-[#5A6A85] bg-[#F4F7FB] border border-[#EAEFF4]">
-                                March 2026 ▾
+                                {currentPeriodLabel}
                             </span>
                         </div>
 
@@ -945,35 +913,47 @@ const DashboardHomePanel: React.FC<{
                             <table className="w-full text-left text-xs">
                                 <thead>
                                     <tr className="border-b border-[#EAEFF4] text-[#7C8FAC] uppercase tracking-wider text-[10px] font-extrabold">
-                                        <th className="pb-3">Assigned</th>
-                                        <th className="pb-3">Name</th>
-                                        <th className="pb-3">Priority</th>
-                                        <th className="pb-3 text-right">Budget</th>
+                                        <th className="pb-3">Customer</th>
+                                        <th className="pb-3">Channel / Source</th>
+                                        <th className="pb-3">Status</th>
+                                        <th className="pb-3 text-right">Amount</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-[#EAEFF4]">
-                                    {productPerformanceRows.map((row, idx) => (
-                                        <tr key={idx} className="hover:bg-[#F8FAFC] transition-colors">
-                                            <td className="py-3">
-                                                <div className="flex items-center gap-3">
-                                                    <div className={`w-8 h-8 rounded-full bg-gradient-to-tr ${row.avatarBg} text-white font-bold flex items-center justify-center text-[10px] shadow-xs`}>
-                                                        {row.avatar}
-                                                    </div>
-                                                    <div>
-                                                        <p className="font-bold text-[#2A3547] text-xs">{row.name}</p>
-                                                        <p className="text-[10px] text-[#7C8FAC]">{row.role}</p>
-                                                    </div>
+                                    {productPerformanceRows.length === 0 ? (
+                                        <tr>
+                                            <td colSpan={4} className="py-8 text-center text-xs text-[#7C8FAC]">
+                                                <div className="flex flex-col items-center justify-center">
+                                                    <span className="text-2xl mb-1">📋</span>
+                                                    <span className="font-bold text-[#2A3547]">No Transactions Recorded</span>
+                                                    <span className="text-[11px] text-[#7C8FAC] mt-0.5">Customer bookings and rentals will appear here in real-time.</span>
                                                 </div>
                                             </td>
-                                            <td className="py-3 font-semibold text-[#5A6A85]">{row.project}</td>
-                                            <td className="py-3">
-                                                <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-bold ${row.priorityColor}`}>
-                                                    {row.priority}
-                                                </span>
-                                            </td>
-                                            <td className="py-3 text-right font-bold text-[#2A3547]">{row.budget}</td>
                                         </tr>
-                                    ))}
+                                    ) : (
+                                        productPerformanceRows.map((row, idx) => (
+                                            <tr key={idx} className="hover:bg-[#F8FAFC] transition-colors">
+                                                <td className="py-3">
+                                                    <div className="flex items-center gap-3">
+                                                        <div className={`w-8 h-8 rounded-full bg-gradient-to-tr ${row.avatarBg} text-white font-bold flex items-center justify-center text-[10px] shadow-xs`}>
+                                                            {row.avatar}
+                                                        </div>
+                                                        <div>
+                                                            <p className="font-bold text-[#2A3547] text-xs">{row.name}</p>
+                                                            <p className="text-[10px] text-[#7C8FAC]">{row.role}</p>
+                                                        </div>
+                                                    </div>
+                                                </td>
+                                                <td className="py-3 font-semibold text-[#5A6A85]">{row.project}</td>
+                                                <td className="py-3">
+                                                    <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-bold ${row.priorityColor}`}>
+                                                        {row.priority}
+                                                    </span>
+                                                </td>
+                                                <td className="py-3 text-right font-bold text-[#2A3547]">{row.budget}</td>
+                                            </tr>
+                                        ))
+                                    )}
                                 </tbody>
                             </table>
                         </div>
