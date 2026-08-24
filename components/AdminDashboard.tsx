@@ -441,7 +441,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
     );
 
     return (
-        <div className="flex min-h-screen bg-[#F4F7FB] text-[#2A3547]">
+        <div className="flex min-h-screen bg-[#F4F7FB] text-[#2A3547] admin-zoom-container">
             {/* Shrinkable Desktop Sidebar */}
             <aside className={`hidden lg:flex flex-col fixed inset-y-0 left-0 z-30 shadow-xs transition-all duration-300 ${isSidebarCollapsed ? 'w-20' : 'w-72'}`}>
                 <SidebarContent />

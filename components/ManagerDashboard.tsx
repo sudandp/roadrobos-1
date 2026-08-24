@@ -284,7 +284,7 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = (props) => {
     // Unified view management via renderPanel
 
     return (
-        <div className="flex min-h-screen bg-accent font-sans selection:bg-primary/20 overflow-x-hidden">
+        <div className="flex min-h-screen bg-accent font-sans selection:bg-primary/20 overflow-x-hidden admin-zoom-container">
             {/* Sidebar (Desktop) */}
             <aside className="hidden lg:flex w-64 bg-primary text-white flex-col h-screen fixed shadow-2xl z-50">
                 <SidebarContent />

@@ -775,7 +775,7 @@ const ServiceManagerDashboard: React.FC<ServiceManagerDashboardProps> = ({ user,
     );
 
     return (
-        <div className="flex min-h-screen bg-accent font-sans selection:bg-primary/20 overflow-x-hidden">
+        <div className="flex min-h-screen bg-accent font-sans selection:bg-primary/20 overflow-x-hidden admin-zoom-container">
             {/* Ambient Background Elements */}
             <div className="fixed inset-0 pointer-events-none -z-10 overflow-hidden">
                 <div className="absolute top-[-15%] right-[-10%] w-[60%] h-[60%] bg-primary/5 rounded-full blur-[160px]" />
