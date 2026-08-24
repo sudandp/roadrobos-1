@@ -3,6 +3,7 @@ import { type Bike, type SearchParams } from '../types';
 import BikeCard from './BikeCard';
 import { ChevronLeftIcon, ChevronRightIcon, ShieldCheckIcon, SupportIcon, CogIcon, CalendarIcon, ClockIcon } from './icons/Icons';
 import Card from './Card';
+import { calculateFare } from '../src/utils/pricing';
 
 interface BikeDetailPageProps {
     bike: Bike;
@@ -20,27 +21,44 @@ const ImageCarousel: React.FC<{ images: string[], bikeName: string }> = ({ image
     const nextSlide = () => setCurrentIndex(i => (i === images.length - 1 ? 0 : i + 1));
 
     return (
-        <div className="relative w-full aspect-[4/3] overflow-hidden rounded-xl shadow-lg">
-            <div className="flex transition-transform duration-500 ease-in-out h-full" style={{ transform: `translateX(-${currentIndex * 100}%)` }}>
-                {images.map((img, index) => (
-                    <img key={index} src={img} alt={`${bikeName} view ${index + 1}`} className="w-full h-full object-cover flex-shrink-0" />
-                ))}
-            </div>
-            <button onClick={prevSlide} aria-label="Previous image" className="absolute top-1/2 left-2 transform -translate-y-1/2 bg-white/70 hover:bg-white rounded-full p-2 focus:outline-none focus:ring-2 focus:ring-primary">
-                <ChevronLeftIcon className="h-6 w-6 text-gray-800" />
-            </button>
-            <button onClick={nextSlide} aria-label="Next image" className="absolute top-1/2 right-2 transform -translate-y-1/2 bg-white/70 hover:bg-white rounded-full p-2 focus:outline-none focus:ring-2 focus:ring-primary">
-                <ChevronRightIcon className="h-6 w-6 text-gray-800" />
-            </button>
-            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex space-x-2">
-                {images.map((_, index) => (
-                    <button key={index} onClick={() => setCurrentIndex(index)} aria-label={`Go to image ${index + 1}`} className={`h-2 w-2 rounded-full ${currentIndex === index ? 'bg-white' : 'bg-white/50'}`}></button>
-                ))}
-            </div>
+        <div className="relative w-full aspect-[16/10] overflow-hidden rounded-3xl bg-gradient-to-b from-[#F8FAFC] to-[#F1F5F9] border border-[#EAEFF4] shadow-sm flex items-center justify-center p-6 group">
+            <img 
+                src={images[currentIndex] || images[0]} 
+                alt={`${bikeName} view ${currentIndex + 1}`} 
+                className="w-full h-full object-contain transition-all duration-300 group-hover:scale-105" 
+            />
+            
+            {images.length > 1 && (
+                <>
+                    <button 
+                        onClick={prevSlide} 
+                        aria-label="Previous image" 
+                        className="absolute top-1/2 left-4 transform -translate-y-1/2 bg-white/90 hover:bg-white text-[#2A3547] rounded-full p-2.5 shadow-md focus:outline-none transition-all"
+                    >
+                        <ChevronLeftIcon className="h-5 w-5" />
+                    </button>
+                    <button 
+                        onClick={nextSlide} 
+                        aria-label="Next image" 
+                        className="absolute top-1/2 right-4 transform -translate-y-1/2 bg-white/90 hover:bg-white text-[#2A3547] rounded-full p-2.5 shadow-md focus:outline-none transition-all"
+                    >
+                        <ChevronRightIcon className="h-5 w-5" />
+                    </button>
+                    <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex space-x-2">
+                        {images.map((_, index) => (
+                            <button 
+                                key={index} 
+                                onClick={() => setCurrentIndex(index)} 
+                                aria-label={`Go to image ${index + 1}`} 
+                                className={`h-2 rounded-full transition-all ${currentIndex === index ? 'w-6 bg-primary' : 'w-2 bg-slate-300'}`}
+                            ></button>
+                        ))}
+                    </div>
+                </>
+            )}
         </div>
     );
 };
-
 
 const BookingWidget: React.FC<{ bike: Bike, searchParams: SearchParams | null, onBookNow: BikeDetailPageProps['onBookNow'] }> = ({ bike, searchParams, onBookNow }) => {
 
@@ -63,246 +81,230 @@ const BookingWidget: React.FC<{ bike: Bike, searchParams: SearchParams | null, o
     };
 
     const [currentSearchParams, setCurrentSearchParams] = useState<SearchParams>(getDefaultSearchParams());
-
     const [addons, setAddons] = useState({ helmet: false, insurance: false });
 
-    const getMinDate = () => {
-        const now = new Date();
-        now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
-        return now.toISOString().split('T')[0];
-    };
+    const totalFare = useMemo(() => {
+        const result = calculateFare({
+            bike,
+            pickupDate: currentSearchParams.pickupDate,
+            pickupTime: currentSearchParams.pickupTime,
+            dropDate: currentSearchParams.dropDate,
+            dropTime: currentSearchParams.dropTime,
+            addons,
+            paymentMode: 'ONLINE'
+        });
+        return result.totalPayable || result.baseFare;
+    }, [bike, currentSearchParams, addons]);
 
-    const { totalPrice, durationText, error } = useMemo(() => {
-        const { pickupDate, pickupTime, dropDate, dropTime } = currentSearchParams;
-        if (!pickupDate || !pickupTime || !dropDate || !dropTime) {
-            return { totalPrice: 0, durationText: '0 days', error: 'Please select pickup and drop-off times.' };
-        }
-        const start = new Date(`${pickupDate}T${pickupTime}`);
-        const end = new Date(`${dropDate}T${dropTime}`);
 
-        if (end <= start) {
-            return { totalPrice: 0, durationText: '0 days', error: 'Drop-off must be after pickup.' };
-        }
-
-        const totalHours = (end.getTime() - start.getTime()) / (1000 * 60 * 60);
-
-        let cost = 0;
-        let remainingHours = totalHours;
-
-        const months = Math.floor(remainingHours / (30 * 24));
-        cost += months * bike.price.month;
-        remainingHours %= (30 * 24);
-
-        const weeks = Math.floor(remainingHours / (7 * 24));
-        cost += weeks * bike.price.week;
-        remainingHours %= (7 * 24);
-
-        const days = Math.floor(remainingHours / 24);
-        cost += days * bike.price.day;
-        remainingHours %= 24;
-
-        cost += Math.ceil(remainingHours) * bike.price.hour;
-
-        if (addons.helmet) cost += 50;
-        if (addons.insurance) cost += 100;
-
-        const totalDays = (totalHours / 24).toFixed(1);
-
-        return { totalPrice: cost, durationText: `${totalDays} days`, error: '' };
-    }, [currentSearchParams, addons, bike]);
-
-    const handleBooking = () => {
-        onBookNow(bike, currentSearchParams, addons, totalPrice);
-    };
-
-    const isBookable = bike.availability === 'Available' || bike.availability === 'Limited';
-    const isComingSoon = bike.availability === 'Coming Soon';
-
-    let buttonLabel = 'Book Now';
-    let disableReason = '';
-
-    if (isComingSoon) {
-        buttonLabel = 'Coming Soon';
-        disableReason = 'This bike will be available for booking shortly.';
-    } else if (!isBookable) {
-        buttonLabel = 'Unavailable';
-        disableReason = `This bike is currently ${bike.availability?.toLowerCase() || 'unavailable'}.`;
-    }
+    const isBookable = bike.availability !== 'Unavailable';
 
     return (
-        <Card className="p-6 sticky top-24">
-            <h3 className="text-xl font-heading font-extrabold uppercase tracking-widest mb-4">Book Your Ride</h3>
-            <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500">Pickup</label>
-                <div className="mt-1 flex items-center space-x-2">
-                    <div className="relative w-full">
-                        <span className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none"><CalendarIcon className="h-5 w-5 text-gray-400" /></span>
-                        <input type="date" aria-label="Pickup Date" min={getMinDate()} value={currentSearchParams.pickupDate} onChange={e => setCurrentSearchParams(d => ({ ...d, pickupDate: e.target.value }))} className="block w-full pl-10 bg-white border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-secondary/50 focus:border-input-focus text-text-body px-3 py-2" />
-                    </div>
-                    <div className="relative w-full">
-                        <span className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none"><ClockIcon className="h-5 w-5 text-gray-400" /></span>
-                        <input type="time" aria-label="Pickup Time" value={currentSearchParams.pickupTime} onChange={e => setCurrentSearchParams(d => ({ ...d, pickupTime: e.target.value }))} className="block w-full pl-10 bg-white border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-secondary/50 focus:border-input-focus text-text-body px-3 py-2" />
+        <Card className="p-7 sticky top-28 border border-[#EAEFF4] shadow-[0_10px_35px_-5px_rgba(0,0,0,0.06)] rounded-3xl bg-white">
+            <div className="flex items-center justify-between pb-4 border-b border-[#EAEFF4]">
+                <div>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#7C8FAC] block">Starting from</span>
+                    <div className="flex items-baseline gap-1">
+                        <span className="text-2xl font-black text-primary">₹{bike.price.hour}</span>
+                        <span className="text-xs font-bold text-[#7C8FAC]">/ hour</span>
                     </div>
                 </div>
+                <span className={`px-3 py-1 text-xs font-bold rounded-full border ${
+                    bike.availability === 'Available' 
+                        ? 'bg-emerald-50 text-emerald-600 border-emerald-200/60'
+                        : 'bg-amber-50 text-amber-600 border-amber-200/60'
+                }`}>
+                    {bike.availability}
+                </span>
             </div>
-            <div className="mt-4">
-                <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500">Drop-off</label>
-                <div className="mt-1 flex items-center space-x-2">
-                    <div className="relative w-full">
-                        <span className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none"><CalendarIcon className="h-5 w-5 text-gray-400" /></span>
-                        <input type="date" aria-label="Drop-off Date" min={currentSearchParams.pickupDate || getMinDate()} disabled={!currentSearchParams.pickupDate} value={currentSearchParams.dropDate} onChange={e => setCurrentSearchParams(d => ({ ...d, dropDate: e.target.value }))} className="block w-full pl-10 bg-white border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-secondary/50 focus:border-input-focus text-text-body disabled:opacity-50 px-3 py-2" />
-                    </div>
-                    <div className="relative w-full">
-                        <span className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none"><ClockIcon className="h-5 w-5 text-gray-400" /></span>
-                        <input type="time" aria-label="Drop-off Time" value={currentSearchParams.dropTime} onChange={e => setCurrentSearchParams(d => ({ ...d, dropTime: e.target.value }))} className="block w-full pl-10 bg-white border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-secondary/50 focus:border-input-focus text-text-body px-3 py-2" />
+
+            <div className="space-y-4 my-6">
+                <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-[#7C8FAC] mb-1.5">Pickup Location</label>
+                    <div className="p-3 bg-[#F8FAFC] border border-[#EAEFF4] rounded-xl text-xs font-bold text-[#2A3547]">
+                        📍 {currentSearchParams.pickupLocation}
                     </div>
                 </div>
-            </div>
-            <div className="mt-6 border-t pt-4">
-                <h4 className="font-semibold text-lg">Add-ons</h4>
-                <div className="mt-3 space-y-2">
-                    <label className="flex items-center justify-between p-3 bg-gray-50 rounded-lg cursor-pointer">
-                        <div>
-                            <span className="font-medium">Extra Helmet</span>
+
+                <div className="grid grid-cols-2 gap-3">
+                    <div>
+                        <label className="block text-xs font-bold uppercase tracking-wider text-[#7C8FAC] mb-1.5">Pickup Date</label>
+                        <div className="p-3 bg-[#F8FAFC] border border-[#EAEFF4] rounded-xl text-xs font-bold text-[#2A3547] truncate">
+                            {currentSearchParams.pickupDate}
                         </div>
-                        <div className="flex items-center space-x-3">
-                            <span className="font-semibold text-primary">₹50</span>
-                            <input type="checkbox" checked={addons.helmet} onChange={() => setAddons(a => ({ ...a, helmet: !a.helmet }))} className="h-5 w-5 rounded text-primary focus:ring-primary" />
+                    </div>
+                    <div>
+                        <label className="block text-xs font-bold uppercase tracking-wider text-[#7C8FAC] mb-1.5">Drop-off Date</label>
+                        <div className="p-3 bg-[#F8FAFC] border border-[#EAEFF4] rounded-xl text-xs font-bold text-[#2A3547] truncate">
+                            {currentSearchParams.dropDate}
                         </div>
+                    </div>
+                </div>
+
+                {/* Addons */}
+                <div className="pt-3 border-t border-[#EAEFF4] space-y-2">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-[#7C8FAC] mb-2">Optional Add-ons</label>
+                    <label className="flex items-center justify-between p-3 rounded-xl border border-[#EAEFF4] hover:bg-[#F8FAFC] cursor-pointer transition-colors text-xs font-bold text-[#2A3547]">
+                        <div className="flex items-center gap-2">
+                            <input 
+                                type="checkbox" 
+                                checked={addons.helmet} 
+                                onChange={(e) => setAddons(a => ({ ...a, helmet: e.target.checked }))}
+                                className="w-4 h-4 rounded text-primary focus:ring-primary" 
+                            />
+                            <span>Extra Sanitized Helmet</span>
+                        </div>
+                        <span className="text-emerald-600">+₹50</span>
                     </label>
-                    <label className="flex items-center justify-between p-3 bg-gray-50 rounded-lg cursor-pointer">
-                        <div>
-                            <span className="font-medium">Personal Insurance</span>
+
+                    <label className="flex items-center justify-between p-3 rounded-xl border border-[#EAEFF4] hover:bg-[#F8FAFC] cursor-pointer transition-colors text-xs font-bold text-[#2A3547]">
+                        <div className="flex items-center gap-2">
+                            <input 
+                                type="checkbox" 
+                                checked={addons.insurance} 
+                                onChange={(e) => setAddons(a => ({ ...a, insurance: e.target.checked }))}
+                                className="w-4 h-4 rounded text-primary focus:ring-primary" 
+                            />
+                            <span>Damage Protection Plan</span>
                         </div>
-                        <div className="flex items-center space-x-3">
-                            <span className="font-semibold text-primary">₹100</span>
-                            <input type="checkbox" checked={addons.insurance} onChange={() => setAddons(a => ({ ...a, insurance: !a.insurance }))} className="h-5 w-5 rounded text-primary focus:ring-primary" />
-                        </div>
+                        <span className="text-emerald-600">+₹100</span>
                     </label>
                 </div>
             </div>
-            {error && <p className="text-error text-sm mt-4">{error}</p>}
-            <div className="mt-6 pt-4 border-t">
-                <div className="flex justify-between items-center">
-                    <span className="text-lg font-semibold text-gray-800">Total Price</span>
-                    <div className="text-right">
-                        <p className="text-2xl font-bold text-primary">₹{totalPrice.toFixed(2)}</p>
-                        <p className="text-xs text-gray-500">for {durationText}</p>
-                    </div>
+
+            {/* Total Fare & CTA */}
+            <div className="pt-4 border-t border-[#EAEFF4]">
+                <div className="flex justify-between items-baseline mb-4">
+                    <span className="text-xs font-bold text-[#7C8FAC] uppercase tracking-wider">Estimated Total</span>
+                    <span className="text-2xl font-black text-[#2A3547]">₹{Math.round(totalFare)}</span>
                 </div>
+
                 <button
-                    onClick={handleBooking}
-                    disabled={!isBookable || !!error || totalPrice === 0}
-                    className="w-full mt-4 bg-secondary text-white font-bold py-3 rounded-lg hover:bg-opacity-90 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                    disabled={!isBookable}
+                    onClick={() => onBookNow(bike, currentSearchParams, addons, totalFare)}
+                    className="w-full bg-primary hover:bg-primary-dark text-white font-bold text-xs py-4 rounded-full shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                    {buttonLabel}
+                    <span>Proceed to Booking</span>
+                    <span>→</span>
                 </button>
-                {!isBookable && (
-                    <div className="mt-2 p-2 bg-yellow-50 border border-yellow-200 rounded text-center">
-                        <p className="text-sm text-yellow-800 font-medium">{disableReason}</p>
-                    </div>
-                )}
-                <p className="text-xs text-gray-500 mt-2 text-center">Refundable deposit of ₹{bike.deposit} collected at pickup.</p>
+                <p className="text-[11px] text-[#7C8FAC] text-center mt-3">
+                    Refundable deposit of ₹{bike.deposit} collected at pickup.
+                </p>
             </div>
         </Card>
     );
-}
+};
 
 const BikeDetailPage: React.FC<BikeDetailPageProps> = ({ bike, allBikes, searchParams, onBack, onBookNow, onSelectBike }) => {
     const similarBikes = useMemo(() => {
         return allBikes.filter(b => b.type === bike.type && b.id !== bike.id).slice(0, 3);
     }, [allBikes, bike]);
 
-    const AssurancesSection = (
-        <div className="border-t pt-8">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 text-center md:text-left">
-                <div className="flex items-center gap-4">
-                    <div className="flex-shrink-0 bg-primary/10 rounded-full p-3"><ShieldCheckIcon className="w-8 h-8 text-primary" /></div>
-                    <div className="text-left">
-                        <h4 className="text-base font-heading font-extrabold uppercase tracking-widest">Verified & Insured</h4>
-                        <p className="text-gray-600 text-sm">Every bike is thoroughly inspected and comes with optional insurance for a worry-free ride.</p>
-                    </div>
-                </div>
-                <div className="flex items-center gap-4">
-                    <div className="flex-shrink-0 bg-primary/10 rounded-full p-3"><SupportIcon className="w-8 h-8 text-primary" /></div>
-                    <div className="text-left">
-                        <h4 className="text-base font-heading font-extrabold uppercase tracking-widest">24/7 Roadside Assistance</h4>
-                        <p className="text-gray-600 text-sm">We've got your back. Our support team is available around the clock to assist you.</p>
-                    </div>
-                </div>
-            </div>
-        </div>
-    );
-
     return (
-        <div className="container mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-12">
-            {searchParams && (
-                <button onClick={onBack} className="text-primary font-semibold mb-6 hover:underline">&larr; Back to Results</button>
-            )}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 xl:gap-12">
-                {/* Left Column */}
-                <div className="lg:col-span-2 space-y-8">
-                    <ImageCarousel images={bike.images} bikeName={bike.name} />
-                    <div>
-                        <h1 className="text-3xl md:text-4xl font-bold text-primary">{bike.name}</h1>
-                        <p className="text-lg text-gray-600 mt-1">{bike.type === 'Gear' ? "A timeless ride for the open road." : "Your perfect city companion."}</p>
-                    </div>
-                    {/* Specs & Pricing */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <div className="bg-accent p-6 rounded-xl">
-                            <h3 className="text-lg font-heading font-extrabold uppercase tracking-widest text-primary flex items-center gap-2"><CogIcon className="w-6 h-6 text-primary" />Specifications</h3>
-                            <ul className="mt-4 space-y-2 text-gray-700">
-                                <li className="flex justify-between"><span>Engine:</span><span className="font-semibold">{bike.specs.cc}</span></li>
-                                <li className="flex justify-between"><span>Transmission:</span><span className="font-semibold">{bike.specs.transmission}</span></li>
-                                <li className="flex justify-between"><span>Type:</span><span className="font-semibold">{bike.type}</span></li>
-                                <li className="flex justify-between"><span>Fuel/Charge:</span><span className="font-semibold">{bike.type === 'Electric' ? 'Electric' : 'Petrol'}</span></li>
-                            </ul>
+        <div className="bg-[#F4F7FB] min-h-screen py-10 md:py-16">
+            <div className="container mx-auto px-4 sm:px-6 lg:px-8">
+                {searchParams && (
+                    <button 
+                        onClick={onBack} 
+                        className="inline-flex items-center gap-2 text-xs font-bold text-primary bg-white px-4 py-2 rounded-full border border-[#EAEFF4] shadow-xs mb-8 hover:bg-primary hover:text-white transition-all"
+                    >
+                        <span>←</span> Back to Vehicle Fleet
+                    </button>
+                )}
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10">
+                    {/* Left Column: Gallery & Specs */}
+                    <div className="lg:col-span-8 space-y-8">
+                        <ImageCarousel images={bike.images} bikeName={bike.name} />
+
+                        <div>
+                            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 text-primary text-xs font-bold mb-3 border border-primary/20">
+                                <span>{bike.type} Mobility</span>
+                            </div>
+                            <h1 className="text-2xl sm:text-4xl font-black text-[#2A3547]">{bike.name}</h1>
+                            <p className="text-sm text-[#7C8FAC] mt-1 font-medium">
+                                {bike.type === 'Gear' ? "A timeless performance machine built for the open highway." : "A high-efficiency smart companion for effortless urban commuting."}
+                            </p>
                         </div>
-                        <div className="bg-accent p-6 rounded-xl">
-                            <h3 className="text-lg font-heading font-extrabold uppercase tracking-widest text-primary">Pricing</h3>
-                            <ul className="mt-4 space-y-2 text-gray-700">
-                                <li className="flex justify-between"><span>Hourly Rate:</span><span className="font-semibold">₹{bike.price.hour}/hr</span></li>
-                                <li className="flex justify-between"><span>Daily Rate:</span><span className="font-semibold">₹{bike.price.day}/day</span></li>
-                                <li className="flex justify-between"><span>Weekly Rate:</span><span className="font-semibold">₹{bike.price.week}/week</span></li>
-                                <li className="flex justify-between"><span>Monthly Rate:</span><span className="font-semibold">₹{bike.price.month}/month</span></li>
-                                <li className="flex justify-between"><span>Quarterly Rate:</span><span className="font-semibold">₹{bike.price.quarterly}/qtr</span></li>
-                                <li className="flex justify-between"><span>Yearly Rate:</span><span className="font-semibold">₹{bike.price.yearly}/yr</span></li>
-                                <li className="flex justify-between"><span>Deposit:</span><span className="font-semibold">₹{bike.deposit} (Refundable)</span></li>
-                                <li className="flex justify-between"><span>Excess KM Charge:</span><span className="font-semibold">₹{bike.excessKmCharge}/km</span></li>
-                            </ul>
+
+                        {/* Specs & Pricing Cards */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <Card className="p-6">
+                                <div className="flex items-center gap-2.5 mb-4 pb-3 border-b border-[#EAEFF4]">
+                                    <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
+                                        <CogIcon className="w-5 h-5" />
+                                    </div>
+                                    <h3 className="text-sm font-extrabold text-[#2A3547]">Vehicle Specifications</h3>
+                                </div>
+                                <ul className="space-y-3 text-xs">
+                                    <li className="flex justify-between py-1 border-b border-[#EAEFF4]/50"><span className="text-[#7C8FAC]">Displacement / Motor:</span><span className="font-bold text-[#2A3547]">{bike.specs.cc}</span></li>
+                                    <li className="flex justify-between py-1 border-b border-[#EAEFF4]/50"><span className="text-[#7C8FAC]">Transmission:</span><span className="font-bold text-[#2A3547]">{bike.specs.transmission}</span></li>
+                                    <li className="flex justify-between py-1 border-b border-[#EAEFF4]/50"><span className="text-[#7C8FAC]">Fuel / Power:</span><span className="font-bold text-[#2A3547]">{bike.type === 'Electric' ? '100% Electric Battery' : 'Petrol (4-Stroke)'}</span></li>
+                                    <li className="flex justify-between py-1"><span className="text-[#7C8FAC]">Seating Capacity:</span><span className="font-bold text-[#2A3547]">2 Adults</span></li>
+                                </ul>
+                            </Card>
+
+                            <Card className="p-6">
+                                <div className="flex items-center gap-2.5 mb-4 pb-3 border-b border-[#EAEFF4]">
+                                    <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold text-sm">
+                                        ₹
+                                    </div>
+                                    <h3 className="text-sm font-extrabold text-[#2A3547]">Flexible Tariff Rates</h3>
+                                </div>
+                                <ul className="space-y-3 text-xs">
+                                    <li className="flex justify-between py-1 border-b border-[#EAEFF4]/50"><span className="text-[#7C8FAC]">Hourly Rate:</span><span className="font-bold text-emerald-600">₹{bike.price.hour}/hr</span></li>
+                                    <li className="flex justify-between py-1 border-b border-[#EAEFF4]/50"><span className="text-[#7C8FAC]">Daily Rate:</span><span className="font-bold text-[#2A3547]">₹{bike.price.day}/day</span></li>
+                                    <li className="flex justify-between py-1 border-b border-[#EAEFF4]/50"><span className="text-[#7C8FAC]">Monthly Rental:</span><span className="font-bold text-[#2A3547]">₹{bike.price.month}/mo</span></li>
+                                    <li className="flex justify-between py-1"><span className="text-[#7C8FAC]">Security Deposit:</span><span className="font-bold text-indigo-600">₹{bike.deposit} (Refundable)</span></li>
+                                </ul>
+                            </Card>
+                        </div>
+
+                        {/* Trust Assurances */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4">
+                            <div className="p-4 rounded-2xl bg-white border border-[#EAEFF4] flex items-center gap-3.5">
+                                <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                                    <ShieldCheckIcon className="w-5 h-5" />
+                                </div>
+                                <div>
+                                    <h4 className="text-xs font-bold text-[#2A3547]">100% Insured & Verified</h4>
+                                    <p className="text-[11px] text-[#7C8FAC]">Thoroughly inspected before every trip.</p>
+                                </div>
+                            </div>
+
+                            <div className="p-4 rounded-2xl bg-white border border-[#EAEFF4] flex items-center gap-3.5">
+                                <div className="w-10 h-10 rounded-xl bg-cyan-50 text-cyan-600 flex items-center justify-center shrink-0">
+                                    <SupportIcon className="w-5 h-5" />
+                                </div>
+                                <div>
+                                    <h4 className="text-xs font-bold text-[#2A3547]">24/7 Road Assistance</h4>
+                                    <p className="text-[11px] text-[#7C8FAC]">Dedicated roadside dispatch across the city.</p>
+                                </div>
+                            </div>
                         </div>
                     </div>
-                    {/* Assurances (Desktop) */}
-                    <div className="hidden lg:block">
-                        {AssurancesSection}
+
+                    {/* Right Column: Booking Card */}
+                    <div className="lg:col-span-4">
+                        <BookingWidget bike={bike} searchParams={searchParams} onBookNow={onBookNow} />
                     </div>
                 </div>
 
-                {/* Right Column - Booking Widget */}
-                <aside className="hidden lg:block">
-                    <BookingWidget bike={bike} searchParams={searchParams} onBookNow={onBookNow} />
-                </aside>
-            </div>
-
-            {/* Mobile Booking Widget & Assurances */}
-            <div className="lg:hidden mt-8">
-                <BookingWidget bike={bike} searchParams={searchParams} onBookNow={onBookNow} />
-                <div className="mt-8">
-                    {AssurancesSection}
-                </div>
-            </div>
-
-            {/* Similar Bikes */}
-            {similarBikes.length > 0 && (
-                <div className="mt-16 pt-12 border-t">
-                    <h2 className="text-2xl font-heading font-extrabold uppercase tracking-widest text-center mb-8">You Might Also Like</h2>
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-                        {similarBikes.map(b => (
-                            <BikeCard key={b.id} bike={b} onSelectBike={onSelectBike} />
-                        ))}
+                {/* Similar Vehicles Grid */}
+                {similarBikes.length > 0 && (
+                    <div className="mt-20 pt-12 border-t border-[#EAEFF4]">
+                        <div className="text-center mb-10">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-primary block mb-1">More Options</span>
+                            <h2 className="text-2xl font-extrabold text-[#2A3547]">You Might Also Like</h2>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                            {similarBikes.map(b => (
+                                <BikeCard key={b.id} bike={b} onSelectBike={onSelectBike} />
+                            ))}
+                        </div>
                     </div>
-                </div>
-            )}
+                )}
+            </div>
         </div>
     );
 };

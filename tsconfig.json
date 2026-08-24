@@ -29,7 +29,8 @@
   "exclude": [
     "database",
     "server",
+    "supabase",
     "node_modules",
     "dist"
   ]
-}
+}

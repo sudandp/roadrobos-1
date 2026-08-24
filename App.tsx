@@ -12,9 +12,10 @@ import LoadingSpinner from './components/LoadingSpinner';
 import WelcomeModal from './components/WelcomeModal';
 
 
-import { type Bike, type SearchParams, type BookingDetails, type AdminUser, type Offer, type Review, type Enquiry, type Transaction, type Employee, type SiteContent, type Application } from './types';
-import { initialSiteContent, jobOpenings, initialAdminUsers, offersData } from './constants'; // Only keep essential constants
+import { type Bike, type SearchParams, type BookingDetails, type AdminUser, type Offer, type Review, type Enquiry, type Transaction, type Employee, type SiteContent, type Application, type PickupLocation } from './types';
+import { initialSiteContent, jobOpenings, initialAdminUsers, offersData, pickupLocations } from './constants'; // Only keep essential constants
 import api from './src/api';
+import { type View, getViewFromPath, VIEW_TO_PATH, VIEW_TITLES } from './src/routes';
 
 // --- Lazy-loaded Page Components ---
 const SearchResultsPage = lazy(() => import('./components/SearchResultsPage'));
@@ -30,6 +31,7 @@ const OffersPage = lazy(() => import('./components/OffersPage'));
 const PartnerPage = lazy(() => import('./components/PartnerPage'));
 const HowItWorksPage = lazy(() => import('./components/HowItWorksPage'));
 const LoginPage = lazy(() => import('./components/LoginPage'));
+const ManagerLoginPage = lazy(() => import('./components/ManagerLoginPage'));
 const PrivacyPolicyPage = lazy(() => import('./components/PrivacyPolicyPage'));
 const CancellationPolicyPage = lazy(() => import('./components/CancellationPolicyPage'));
 const PressPage = lazy(() => import('./components/PressPage'));
@@ -37,11 +39,13 @@ const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 const CareersPage = lazy(() => import('./components/CareersPage'));
 const FleetPage = lazy(() => import('./components/FleetPage'));
 
-
-type View = 'home' | 'searchResults' | 'bikeDetail' | 'booking' | 'confirmation' | 'about' | 'tariff' | 'faq' | 'terms' | 'contact' | 'offers' | 'partner' | 'howItWorks' | 'login' | 'adminDashboard' | 'privacyPolicy' | 'cancellationPolicy' | 'press' | 'careers' | 'fleet';
-
 const App: React.FC = () => {
-  const [view, setView] = useState<View>('home');
+  const [view, setView] = useState<View>(() => {
+    if (typeof window !== 'undefined') {
+      return getViewFromPath(window.location.pathname, window.location.hash);
+    }
+    return 'home';
+  });
   const [selectedCity, setSelectedCity] = useState('Bangalore');
   const [searchParams, setSearchParams] = useState<SearchParams | null>(null);
   const [selectedBike, setSelectedBike] = useState<Bike | null>(null);
@@ -52,7 +56,7 @@ const App: React.FC = () => {
 
   // --- Centralized App State (empty by default - loaded from DB) ---
   const [bikes, setBikes] = useState<Bike[]>([]);
-  const [pickupLocations, setPickupLocations] = useState<string[]>([]);
+  const [locations, setLocations] = useState<PickupLocation[]>(pickupLocations);
   const [offers, setOffers] = useState<Offer[]>(offersData); // Initialize with constants as fallback
   const [enquiries, setEnquiries] = useState<Enquiry[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -78,14 +82,12 @@ const App: React.FC = () => {
       try {
         const [
           fetchedBikes,
-          fetchedLocations,
           fetchedOffers,
           fetchedReviews,
           fetchedEmployees,
           fetchedSiteContent
         ] = await Promise.all([
           api.bike.getAll(),
-          api.admin.getLocations(), // Publicly accessible now
           api.admin.getOffers(),    // Publicly accessible now
           api.admin.getReviews(),   // Publicly accessible now
           api.admin.getEmployees(), // Publicly accessible now
@@ -93,7 +95,6 @@ const App: React.FC = () => {
         ]);
 
         if (fetchedBikes) setBikes(fetchedBikes);
-        if (fetchedLocations) setPickupLocations(fetchedLocations);
         // Merge API offers with local constants (prefer API if same ID, or just append)
         // Here we just set fetched offers, BUT if fetched is empty or fails, we kept the initial state.
         // If we want BOTH, we should merge.
@@ -149,37 +150,69 @@ const App: React.FC = () => {
     }
   }, [isAdminLoggedIn]);
 
+  // Sync URL history and title
+  const navigateTo = useCallback((targetView: View, updateHistory = true) => {
+    setView(targetView);
+    if (updateHistory && typeof window !== 'undefined') {
+      const newPath = VIEW_TO_PATH[targetView] || '/';
+      if (window.location.pathname !== newPath) {
+        window.history.pushState({ view: targetView }, '', newPath);
+      }
+      document.title = VIEW_TITLES[targetView] || "RoAd RoBo's - Ride Smart, Rent Easy";
+    }
+    window.scrollTo(0, 0);
+  }, []);
+
+  // Listen for browser back / forward navigation
+  useEffect(() => {
+    const handlePopState = (event: PopStateEvent) => {
+      const targetView = event.state?.view || getViewFromPath(window.location.pathname, window.location.hash);
+      setView(targetView);
+      document.title = VIEW_TITLES[targetView] || "RoAd RoBo's - Ride Smart, Rent Easy";
+      window.scrollTo(0, 0);
+    };
+
+    window.addEventListener('popstate', handlePopState);
+
+    // Ensure initial state is stored in history and title is set
+    const currentView = getViewFromPath(window.location.pathname, window.location.hash);
+    const expectedPath = VIEW_TO_PATH[currentView];
+    if (expectedPath && window.location.pathname !== expectedPath && currentView !== 'home') {
+      window.history.replaceState({ view: currentView }, '', expectedPath);
+    } else if (!window.history.state) {
+      window.history.replaceState({ view: currentView }, '', window.location.pathname);
+    }
+    document.title = VIEW_TITLES[currentView] || "RoAd RoBo's - Ride Smart, Rent Easy";
+
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, []);
+
   const handleSearch = (params: Omit<SearchParams, 'city'>) => {
     setSearchParams({ ...params, city: selectedCity });
     setSelectedBike(null);
-    setView('searchResults');
+    navigateTo('searchResults');
     setIsSearchFormVisible(false);
-    window.scrollTo(0, 0);
   };
 
   const resetToHome = (options: { scrollToTop?: boolean } = {}) => {
     const { scrollToTop = true } = options;
     setSearchParams(null);
     setSelectedBike(null);
-    setView('home');
+    navigateTo('home');
     setIsSearchFormVisible(false);
     if (scrollToTop) {
       window.scrollTo(0, 0);
     }
   };
 
-  const navigateTo = (targetView: View) => {
-    setView(targetView);
-    window.scrollTo(0, 0);
-  };
-
   const handleGoHome = () => resetToHome();
   const handleBookNowRedirect = () => {
-    setView('home');
+    navigateTo('home');
     setSearchParams(null);
     setSelectedBike(null);
     setIsSearchFormVisible(true);
-    window.scrollTo(0, 0);
   };
   const handleGoToAbout = () => navigateTo('about');
   const handleGoToTariff = () => navigateTo('tariff');
@@ -190,7 +223,9 @@ const App: React.FC = () => {
   const handleGoToTerms = () => navigateTo('terms');
   const handleGoToContact = () => navigateTo('contact');
   const handleGoToLogin = () => navigateTo('login');
+  const handleGoToManagerLogin = () => navigateTo('managerLogin');
   const handleGoToPrivacyPolicy = () => navigateTo('privacyPolicy');
+
   const handleGoToCancellationPolicy = () => navigateTo('cancellationPolicy');
   const handleGoToPress = () => navigateTo('press');
   const handleGoToCareers = () => navigateTo('careers');
@@ -360,13 +395,13 @@ const App: React.FC = () => {
               city={selectedCity}
               isSearchFormVisible={isSearchFormVisible}
               onCloseSearchForm={() => setIsSearchFormVisible(false)}
-              pickupLocations={pickupLocations}
+              pickupLocations={locations}
               heroTitleTemplate={siteContent.home.heroTitleTemplate}
               heroSubtitle={siteContent.home.heroSubtitle}
             />
             <ValueProps />
             <FeaturedFleet bikes={bikes} onSelectBike={handleSelectBike} city={selectedCity} />
-            <Locations pickupLocations={pickupLocations} />
+            <Locations pickupLocations={locations} />
             <Reviews reviews={reviews} />
             <AppPromo />
           </>
@@ -376,15 +411,33 @@ const App: React.FC = () => {
 
   const renderContent = () => {
     if (view === 'login') {
-      return <LoginPage onLoginSuccess={handleLoginSuccess} onBackToHome={handleGoHome} adminUsers={adminUsers} />;
+      return (
+        <LoginPage
+          onLoginSuccess={handleLoginSuccess}
+          onBackToHome={handleGoHome}
+          adminUsers={adminUsers}
+          onGoToManagerLogin={handleGoToManagerLogin}
+        />
+      );
     }
+
+    if (view === 'managerLogin') {
+      return (
+        <ManagerLoginPage
+          onLoginSuccess={handleLoginSuccess}
+          onBackToHome={handleGoHome}
+          onGoToAdminLogin={handleGoToLogin}
+        />
+      );
+    }
+
 
     if (view === 'adminDashboard' && isAdminLoggedIn && loggedInUser) {
       return <AdminDashboard
         user={loggedInUser}
         onLogout={handleLogout}
         bikes={bikes} setBikes={setBikes}
-        locations={pickupLocations} setLocations={setPickupLocations}
+        locations={locations} setLocations={setLocations}
         offers={offers} setOffers={setOffers}
         enquiries={enquiries} setEnquiries={setEnquiries}
         reviews={reviews} setReviews={setReviews}
@@ -415,7 +468,7 @@ const App: React.FC = () => {
           isAdminLoggedIn={isAdminLoggedIn}
           onLogout={handleLogout}
         />
-        <main>
+        <main className={view !== 'home' ? 'pt-20 min-h-[70vh]' : ''}>
           {renderPublicContent()}
         </main>
         <Footer
@@ -430,7 +483,10 @@ const App: React.FC = () => {
           onGoToPress={handleGoToPress}
           onGoToCareers={handleGoToCareers}
           onGoToFleet={handleGoToFleet}
+          onGoToLogin={handleGoToLogin}
+          onGoToManagerLogin={handleGoToManagerLogin}
           contactEmail={siteContent.contact.email} contactPhone={siteContent.contact.phone} />
+
         <WelcomeModal
           isOpen={isWelcomeModalOpen && view === 'home'}
           onClose={handleCloseWelcomeModal}

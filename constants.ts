@@ -1,4 +1,4 @@
-import { type Bike, type FAQItem, type City, type Offer, type CaseStudy, type PartnerFAQ, type AdminUser, type Role, type Employee, type Enquiry, type Review, type Transaction, type SiteContent, type PressRelease, type JobOpening, type Application } from './types';
+import { type Bike, type FAQItem, type City, type Offer, type CaseStudy, type PartnerFAQ, type AdminUser, type Role, type Employee, type Enquiry, type Review, type Transaction, type SiteContent, type PressRelease, type JobOpening, type Application, type PickupLocation } from './types';
 import { bikeImages } from './src/assets/bikeImports';
 
 export const bikes: Bike[] = [
@@ -454,13 +454,13 @@ export const initialEmployees: Employee[] = [
   { id: 'e5', name: 'Chris Evans', email: 'chris.e@roadrobos.com', role: 'Operations', status: 'Active' },
 ];
 
-export const pickupLocations: string[] = [
-  'Babusapalya',
-  'Shivajinagar',
-  'Jayanagar',
-  'Koramangala',
-  'Ejipura',
-  'Kanakapura Road'
+export const pickupLocations: PickupLocation[] = [
+  { name: 'Babusapalya', status: 'Live' },
+  { name: 'Shivajinagar', status: 'Live' },
+  { name: 'Jayanagar', status: 'Upcoming' },
+  { name: 'Koramangala', status: 'Upcoming' },
+  { name: 'Ejipura', status: 'Under Construction' },
+  { name: 'Kanakapura Road', status: 'Under Construction' },
 ];
 
 export const enquiriesData: Enquiry[] = [

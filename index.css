@@ -1,63 +1,137 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-    /* Primary Colors */
+    /* Primary Brand Colors */
     --color-primary: #084C3E;
-    --color-primary-light: #22C55E;
+    --color-primary-light: #13DEB9;
     --color-primary-dark: #052D24;
 
-    /* Secondary Colors */
-    --color-secondary: #FF6347;
-    --color-secondary-light: #FFB6A3;
+    /* Secondary Coral / Orange Colors */
+    --color-secondary: #FA896B;
+    --color-secondary-light: #FDE4DC;
 
     /* Warm accent */
-    --color-warm: #FFA500;
+    --color-warm: #FFAE1F;
 
-    /* Background & Surfaces */
-    --color-accent: #F9FAFB;
-    --color-card: #E5E7EB;
-    --color-input: #D1D5DB;
-    --color-input-focus: #22C55E;
-    --color-error: #EF4444;
+    /* Background & Surfaces (Modern Flexy Slate/Off-White) */
+    --color-accent: #F4F7FB;
+    --color-card: #FFFFFF;
+    --color-card-border: #EAEFF4;
+    --color-input: #DFE5EF;
+    --color-input-focus: #5D87FF;
+    --color-error: #FA896B;
 
     /* Text colors */
-    --color-text-body: #1F2937;
-    --color-text-muted: #6B7280;
+    --color-text-body: #2A3547;
+    --color-text-muted: #7C8FAC;
 
     /* Shadows */
-    --shadow-card: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06);
-    --shadow-card-hover: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+    --shadow-card: 0 4px 20px -2px rgba(0, 0, 0, 0.05), 0 2px 6px -1px rgba(0, 0, 0, 0.02);
+    --shadow-card-hover: 0 10px 25px -3px rgba(0, 0, 0, 0.08), 0 4px 10px -2px rgba(0, 0, 0, 0.03);
 
     /* Border Radius */
-    --radius-card: 0.5rem;
+    --radius-card: 1rem;
+}
+
+body {
+    font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: var(--color-accent);
+    color: var(--color-text-body);
 }
 
 html {
     scroll-behavior: smooth;
 }
 
-/* Custom scrollbar */
+/* Custom modern scrollbar */
 ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 6px;
+    height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-    background: #f1f1f1;
+    background: #F4F7FB;
 }
 
 ::-webkit-scrollbar-thumb {
-    background: #888;
-    border-radius: 4px;
+    background: #CBD5E1;
+    border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-    background: #555;
+    background: #94A3B8;
 }
 
 /* Custom checkbox styling */
 input[type="checkbox"] {
     accent-color: var(--color-primary);
 }
+
+/* Custom modern card utilities */
+.card-widget {
+    background: #FFFFFF;
+    border: 1px solid #EAEFF4;
+    border-radius: 1rem;
+    box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.05);
+    transition: all 0.25s ease-in-out;
+}
+
+.card-widget:hover {
+    box-shadow: 0 10px 25px -3px rgba(0, 0, 0, 0.08);
+}
+
+/* ==========================================================================
+   Hero Riding Illusion & Cinematic Parallax Animation
+   ========================================================================== */
+@keyframes ridingMotion {
+    0% {
+        transform: scale(1.04) translate(0px, 0px);
+    }
+    20% {
+        transform: scale(1.10) translate(-1.2%, -0.8%);
+    }
+    40% {
+        transform: scale(1.08) translate(-0.4%, 1.2%);
+    }
+    60% {
+        transform: scale(1.12) translate(1.4%, -0.6%);
+    }
+    80% {
+        transform: scale(1.09) translate(0.6%, 0.8%);
+    }
+    100% {
+        transform: scale(1.04) translate(0px, 0px);
+    }
+}
+
+.animate-riding-motion {
+    animation: ridingMotion 22s ease-in-out infinite;
+    will-change: transform;
+}
+
+/* Subtle wind streak airflow effect */
+@keyframes windFlow {
+    0% {
+        transform: translateX(-100%) skewX(-20deg);
+        opacity: 0;
+    }
+    40% {
+        opacity: 0.3;
+    }
+    80% {
+        opacity: 0.3;
+    }
+    100% {
+        transform: translateX(200%) skewX(-20deg);
+        opacity: 0;
+    }
+}
+
+.animate-wind-flow {
+    animation: windFlow 5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+

@@ -19,7 +19,7 @@ const {
 } = require('./database/auth.cjs');
 
 const app = express();
-const PORT = process.env.PORT || 3001;
+const PORT = process.env.PORT || 3000;
 
 app.use(cors());
 app.use(express.json());
@@ -621,14 +621,106 @@ app.get('/api/admin/dashboard-stats', async (req, res) => {
   }
 });
 
-// Transactions
+// Transactions (from database)
 app.get('/api/admin/transactions', async (req, res) => {
   try {
     const transactions = await Transaction.getAll();
-    res.json(transactions);
+
+    // Format transactions for frontend
+    const formattedTransactions = transactions.map(t => ({
+      id: t.transaction_id || t.id,
+      bookingId: t.booking_id || t.booking_ref || 'N/A',
+      customerName: t.customer_name || 'Unknown',
+      amount: parseFloat(t.amount) || 0,
+      status: t.status === 'paid' ? 'Paid' : t.status === 'pending' ? 'Pending' : 'Failed',
+      date: t.created_at || t.updated_at || new Date().toISOString(),
+      razorpay_order_id: t.razorpay_order_id || null,
+      razorpay_payment_id: t.razorpay_payment_id || null,
+      razorpay_signature: t.razorpay_signature || null,
+      payment_method: t.payment_method || 'razorpay',
+      created_at: t.created_at || null,
+      updated_at: t.updated_at || null,
+    }));
+
+    res.json(formattedTransactions);
   } catch (error) {
     console.error('Get transactions error:', error);
     res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// Razorpay Transactions (fetch live data from Razorpay API)
+app.post('/api/admin/razorpay-transactions', async (req, res) => {
+  try {
+    const { year, month, day } = req.body;
+
+    if (!year || !month || !day) {
+      return res.status(400).json({
+        success: false,
+        error: 'Year, month, and day are required'
+      });
+    }
+
+    // Create date range for the selected day
+    const startDate = new Date(year, month - 1, day, 0, 0, 0);
+    const endDate = new Date(year, month - 1, day, 23, 59, 59);
+
+    // Convert to Unix timestamps (seconds)
+    const from = Math.floor(startDate.getTime() / 1000);
+    const to = Math.floor(endDate.getTime() / 1000);
+
+    console.log(`Fetching Razorpay payments from ${startDate.toISOString()} to ${endDate.toISOString()}`);
+
+    // Fetch payments from Razorpay API
+    const payments = await razorpay.payments.all({
+      from,
+      to,
+      count: 100 // Max per request
+    });
+
+    // Format payments for frontend
+    const formattedPayments = (payments.items || []).map(payment => ({
+      id: payment.id,
+      bookingId: payment.notes?.booking_id || payment.order_id || 'N/A',
+      customerName: payment.email || payment.contact || payment.notes?.customer_name || 'Guest User',
+      amount: payment.amount, // Amount in paise
+      status: payment.status === 'captured' ? 'Paid' :
+        payment.status === 'authorized' ? 'Pending' :
+          payment.status === 'failed' ? 'Failed' : 'Pending',
+      date: new Date(payment.created_at * 1000).toISOString(),
+      razorpay_order_id: payment.order_id || null,
+      razorpay_payment_id: payment.id,
+      razorpay_signature: null, // Not available in payment object
+      payment_method: payment.method || 'card',
+      card_network: payment.card?.network || null,
+      card_last4: payment.card?.last4 || null,
+      bank: payment.bank || null,
+      wallet: payment.wallet || null,
+      vpa: payment.vpa || null,
+      email: payment.email || null,
+      contact: payment.contact || null,
+      created_at: new Date(payment.created_at * 1000).toISOString(),
+      updated_at: payment.updated_at ? new Date(payment.updated_at * 1000).toISOString() : null,
+      fee: payment.fee || 0,
+      tax: payment.tax || 0,
+      error_code: payment.error_code || null,
+      error_description: payment.error_description || null,
+      utr: payment.acquirer_data?.rrn || payment.acquirer_data?.upi_transaction_id || null,
+    }));
+
+    res.json({
+      success: true,
+      transactions: formattedPayments,
+      total_count: formattedPayments.length,
+      date: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+    });
+
+  } catch (error) {
+    console.error('Razorpay transactions fetch error:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message || 'Failed to fetch Razorpay transactions'
+    });
   }
 });
 
@@ -811,16 +903,89 @@ app.delete('/api/admin/users/:id', async (req, res) => {
 });
 
 // ============================================================================
-// UTILITY ENDPOINTS
+// RAZORPAY SETTLEMENT RECONCILIATION
 // ============================================================================
 
-// Generate Application Number
-let appNumberCounter = 54;
+app.post('/api/admin/settlements', async (req, res) => {
+  try {
+    const { year, month, day, page = 1, limit = 10 } = req.body;
 
-app.get('/api/generate-application-number', (req, res) => {
-  const paddedNumber = String(appNumberCounter++).padStart(4, '0');
-  const appNumber = `RR'S${paddedNumber}`;
-  res.json({ applicationNumber: appNumber });
+    if (!year || !month || !day) {
+      return res.status(400).json({ error: 'Year, month, and day are required' });
+    }
+
+    console.log(`[SETTLEMENTS] Fetching for ${year}-${month}-${day}`);
+
+    const razorpayUrl = `https://api.razorpay.com/v1/settlements/recon/combined?year=${year}&month=${month}&day=${day}`;
+    const authHeader = 'Basic ' + Buffer.from(`${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`).toString('base64');
+
+    const fetch = (await import('node-fetch')).default;
+    const razorpayResponse = await fetch(razorpayUrl, {
+      method: 'GET',
+      headers: { 'Authorization': authHeader, 'Content-Type': 'application/json' },
+    });
+
+    if (!razorpayResponse.ok) {
+      const errorText = await razorpayResponse.text();
+      console.error('[SETTLEMENTS] Razorpay error:', errorText);
+      return res.status(razorpayResponse.status).json({ error: 'Failed to fetch from Razorpay', details: errorText });
+    }
+
+    // Check if response has content before parsing JSON
+    const responseText = await razorpayResponse.text();
+    if (!responseText || responseText.trim() === '') {
+      console.log('[SETTLEMENTS] Empty response from Razorpay - no settlements for this date');
+      return res.json({
+        success: true,
+        settlements: [],
+        total_count: 0,
+        page,
+        limit,
+        date: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+      });
+    }
+
+    const razorpayData = JSON.parse(responseText);
+    const settlements = razorpayData.items || [];
+
+    console.log(`[SETTLEMENTS] Found ${settlements.length} items`);
+    if (settlements.length > 0) {
+      console.log('[SETTLEMENTS] Sample item:', JSON.stringify(settlements[0], null, 2));
+    }
+
+    const startIndex = (page - 1) * limit;
+    const paginatedSettlements = settlements.slice(startIndex, startIndex + limit);
+
+    const formattedSettlements = paginatedSettlements.map((s, i) => {
+      // Use entity_id or payment_id for unique key to avoid duplicates
+      const uniqueId = s.entity_id || s.payment_id || s.id || s.settlement_id || `SETT-${Date.now()}-${i}-${Math.random()}`;
+
+      return {
+        id: uniqueId,
+        settlement_id: s.settlement_id || s.id || uniqueId,
+        recon_date: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+        credit: s.credit || s.amount || 0,
+        debit: s.debit || s.debit_amount || 0,
+        fees: s.fee || s.fees || s.gateway_fee || 0,
+        tax: s.tax || s.tax_amount || s.gst || 0,
+        utr: s.utr || s.utr_number || s.settlement_utr || s.reference_number || s.reference || null,
+        status: s.type || s.status || s.settlement_status || (s.settled ? 'settled' : 'pending'),
+        fetched_at: new Date().toISOString(),
+      };
+    });
+
+    res.json({
+      success: true,
+      settlements: formattedSettlements,
+      total_count: settlements.length,
+      page,
+      limit,
+      date: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+    });
+  } catch (error) {
+    console.error('[SETTLEMENTS] Error:', error);
+    res.status(500).json({ success: false, error: 'Internal server error', details: error.message });
+  }
 });
 
 // ============================================================================

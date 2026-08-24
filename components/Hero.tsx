@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { CalendarIcon, ClockIcon, XIcon, ChevronDownIcon, LocationMarkerIcon } from './icons/Icons';
-import { type SearchParams } from '../types';
+import { CalendarIcon, XIcon, ChevronDownIcon, LocationMarkerIcon } from './icons/Icons';
+import { type SearchParams, type PickupLocation } from '../types';
 import Card from './Card';
 import DateTimePicker from './DateTimePicker';
 
@@ -9,7 +9,7 @@ interface HeroProps {
   city: string;
   isSearchFormVisible: boolean;
   onCloseSearchForm: () => void;
-  pickupLocations: string[];
+  pickupLocations: PickupLocation[];
   heroTitleTemplate: string;
   heroSubtitle: string;
 }
@@ -19,7 +19,6 @@ const formatDateForDisplay = (date: Date | null): string => {
   return date.toLocaleString('en-US', {
     month: 'short',
     day: 'numeric',
-    year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
     hour12: true,
@@ -32,49 +31,57 @@ const formatDateForApi = (date: Date): { date: string; time: string } => {
   return { date: dateStr, time: timeStr };
 };
 
-const Hero: React.FC<HeroProps> = ({ onSearch, city, isSearchFormVisible, onCloseSearchForm, pickupLocations, heroTitleTemplate, heroSubtitle }) => {
+const Hero: React.FC<HeroProps> = ({ 
+  onSearch, 
+  city, 
+  isSearchFormVisible, 
+  onCloseSearchForm, 
+  pickupLocations, 
+  heroTitleTemplate, 
+  heroSubtitle 
+}) => {
   const [pickupLocation, setPickupLocation] = useState('');
   const [pickupDateTime, setPickupDateTime] = useState<Date | null>(null);
   const [dropoffDateTime, setDropoffDateTime] = useState<Date | null>(null);
   const [error, setError] = useState('');
   const [activePicker, setActivePicker] = useState<'pickup' | 'dropoff' | null>(null);
-  
+
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  
+
   const heroTitle = heroTitleTemplate.replace(/\[city\]/g, city);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-        if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-            setIsDropdownOpen(false);
-        }
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+        setIsDropdownOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => {
-        document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('mousedown', handleClickOutside);
     };
   }, []);
 
   const handleSearchClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
     if (!pickupLocation) {
-        setError('Please select a pickup location.');
-        return;
+      setError('Please select a pickup hub location.');
+      return;
     }
     if (!pickupDateTime || !dropoffDateTime) {
       setError('Please select both pickup and drop-off dates and times.');
       return;
     }
     if (dropoffDateTime <= pickupDateTime) {
-      setError('Drop-off time must be after pickup time.');
+      setError('Drop-off schedule must be after pickup time.');
       return;
     }
     setError('');
-    
+
     const pickup = formatDateForApi(pickupDateTime);
     const drop = formatDateForApi(dropoffDateTime);
-    
+
     onSearch({
       pickupLocation,
       pickupDate: pickup.date,
@@ -88,109 +95,177 @@ const Hero: React.FC<HeroProps> = ({ onSearch, city, isSearchFormVisible, onClos
     if (activePicker === 'pickup') {
       setPickupDateTime(date);
       if (dropoffDateTime && date >= dropoffDateTime) {
-        setDropoffDateTime(null); // Reset dropoff if it's no longer valid
+        setDropoffDateTime(null);
       }
     } else {
       setDropoffDateTime(date);
     }
     setActivePicker(null);
   };
-  
+
   return (
     <>
-      <section id="hero" className="relative bg-cover bg-center" style={{ backgroundImage: "url('https://wallpapers.com/images/high/five-1920x1080-motorcycle-ducati-rkwevohcnfthpurc.webp')" }}>
-        <div className="absolute inset-0 bg-gradient-to-r from-black/50 to-transparent"></div>
-        <div className="relative container mx-auto px-4 sm:px-6 lg:px-8 pt-28 pb-12 md:pt-40 md:pb-24 lg:pt-48 lg:pb-32">
-          <div className={`grid ${isSearchFormVisible ? 'md:grid-cols-2' : 'md:grid-cols-1'} gap-8 lg:gap-16 items-center`}>
-            
-            {/* Left Column: Text Content */}
-            <div className={`text-white ${isSearchFormVisible ? 'text-center md:text-left' : 'text-center md:col-span-2'}`}>
-              <h1 className="text-3xl lg:text-4xl xl:text-5xl font-heading font-extrabold uppercase tracking-widest !leading-tight">{heroTitle}</h1>
-              <p className={`mt-4 text-lg md:text-xl text-white/80 max-w-lg mx-auto ${isSearchFormVisible ? 'md:mx-0' : ''}`}>{heroSubtitle}</p>
+      <section id="hero" className="relative bg-cover bg-center overflow-hidden" style={{ backgroundImage: "url('https://wallpapers.com/images/high/five-1920x1080-motorcycle-ducati-rkwevohcnfthpurc.webp')" }}>
+        {/* Neutral Dark Overlay to preserve original wallpaper colors without green tint */}
+        <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/50 to-black/30"></div>
+
+        <div className="relative container mx-auto px-4 sm:px-6 lg:px-8 pt-32 pb-16 md:pt-44 md:pb-28 lg:pt-52 lg:pb-36 z-10">
+          <div className={`grid ${isSearchFormVisible ? 'lg:grid-cols-12' : 'grid-cols-1'} gap-10 lg:gap-12 items-center`}>
+
+            {/* Left Column: Text & Value Badges */}
+            <div className={`text-white ${isSearchFormVisible ? 'lg:col-span-7 text-center lg:text-left' : 'text-center max-w-3xl mx-auto'}`}>
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/15 backdrop-blur-md border border-white/20 text-white text-xs font-bold mb-6 shadow-sm">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                <span>Electric & Petrol Mobility in {city}</span>
+              </div>
+
+              <h1 className="text-3xl sm:text-4xl lg:text-5xl xl:text-6xl font-extrabold tracking-tight !leading-tight text-white">
+                {heroTitle}
+              </h1>
+              
+              <p className="mt-4 text-base sm:text-lg text-white/90 max-w-xl font-normal leading-relaxed">
+                {heroSubtitle}
+              </p>
+
+              {/* Feature Chips */}
+              <div className="mt-8 flex flex-wrap gap-2.5 justify-center lg:justify-start">
+                <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-black/25 backdrop-blur-sm border border-white/15 text-white text-xs font-semibold">
+                  <span className="text-emerald-400">✓</span> Instant Zero Deposit Plans
+                </div>
+                <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-black/25 backdrop-blur-sm border border-white/15 text-white text-xs font-semibold">
+                  <span className="text-emerald-400">✓</span> 100% Sanitized & Serviced
+                </div>
+                <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-black/25 backdrop-blur-sm border border-white/15 text-white text-xs font-semibold">
+                  <span className="text-emerald-400">✓</span> Free Helmets Included
+                </div>
+              </div>
             </div>
 
-            {/* Right Column: Search Form */}
+            {/* Right Column: Elevated Search Form */}
             {isSearchFormVisible && (
-              <div id="hero-search-form" className="w-full max-w-md mx-auto md:mx-0 md:justify-self-end">
-                 <Card className="p-6 relative">
-                    <button onClick={onCloseSearchForm} aria-label="Close search form" className="absolute top-2 right-2 text-gray-400 hover:text-gray-600 z-10 p-1 rounded-full hover:bg-gray-100">
-                        <XIcon className="h-5 w-5" />
-                    </button>
-                    <form className="space-y-4 text-gray-700">
-                      <div>
-                        <label htmlFor="pickup-location-btn" className="block text-xs font-semibold uppercase tracking-wider text-gray-500">Pickup Location</label>
-                        <div className="relative mt-1" ref={dropdownRef}>
-                          <button
-                            type="button"
-                            id="pickup-location-btn"
-                            onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-                            className="w-full text-left flex items-center justify-between bg-white border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-secondary/50 focus:border-input-focus px-3 py-2"
-                            aria-haspopup="listbox"
-                            aria-expanded={isDropdownOpen}
+              <div id="hero-search-form" className="w-full max-w-md mx-auto lg:col-span-5">
+                <Card className="p-7 relative border border-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.3)] rounded-3xl bg-white">
+                  <button 
+                    onClick={onCloseSearchForm} 
+                    aria-label="Close search form" 
+                    className="absolute top-4 right-4 text-[#7C8FAC] hover:text-[#2A3547] z-10 p-1.5 rounded-full hover:bg-slate-100 transition-colors"
+                  >
+                    <XIcon className="h-4 w-4" />
+                  </button>
+
+                  <div className="mb-5">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-primary block">Instant Booking</span>
+                    <h2 className="text-xl font-extrabold text-[#2A3547]">Find Your Ride</h2>
+                  </div>
+
+                  <form className="space-y-4">
+                    {/* Pickup Hub Dropdown */}
+                    <div>
+                      <label htmlFor="pickup-location-btn" className="block text-xs font-bold uppercase tracking-wider text-[#7C8FAC] mb-1.5">
+                        Pickup Hub
+                      </label>
+                      <div className="relative" ref={dropdownRef}>
+                        <button
+                          type="button"
+                          id="pickup-location-btn"
+                          onClick={() => setIsDropdownOpen(!isDropdownOpen)}
+                          className="w-full text-left flex items-center justify-between bg-[#F8FAFC] border border-[#EAEFF4] rounded-xl text-xs font-bold text-[#2A3547] hover:border-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary px-3.5 py-3 transition-all shadow-xs"
+                          aria-haspopup="listbox"
+                          aria-expanded={isDropdownOpen}
+                        >
+                          <div className="flex items-center gap-2">
+                            <LocationMarkerIcon className="h-4 w-4 text-primary shrink-0" />
+                            <span className={pickupLocation ? 'text-[#2A3547]' : 'text-[#94A3B8] font-normal'}>
+                              {pickupLocation || 'Select a station / pickup hub'}
+                            </span>
+                          </div>
+                          <ChevronDownIcon className={`h-4 w-4 text-[#7C8FAC] transition-transform ${isDropdownOpen ? 'rotate-180' : ''}`} />
+                        </button>
+
+                        {isDropdownOpen && (
+                          <ul
+                            className="absolute z-30 mt-1.5 w-full bg-white border border-[#EAEFF4] rounded-2xl shadow-xl max-h-60 overflow-auto p-1.5 space-y-1"
+                            role="listbox"
                           >
-                            <div className="flex items-center">
-                              <LocationMarkerIcon className="h-5 w-5 text-gray-400 mr-2" />
-                              <span className={pickupLocation ? 'text-text-body' : 'text-text-muted'}>
-                                {pickupLocation || 'Select a pickup point'}
-                              </span>
-                            </div>
-                            <ChevronDownIcon className={`h-5 w-5 text-gray-400 transition-transform ${isDropdownOpen ? 'rotate-180' : ''}`} />
-                          </button>
-
-                          {isDropdownOpen && (
-                            <ul
-                              className="absolute z-20 mt-1 w-full bg-white border border-gray-200 rounded-lg shadow-lg max-h-60 overflow-auto"
-                              role="listbox"
-                            >
-                              {pickupLocations.map(point => (
-                                <li
-                                  key={point}
-                                  onClick={() => {
-                                    setPickupLocation(point);
-                                    setIsDropdownOpen(false);
-                                  }}
-                                  className="px-4 py-2 text-text-body hover:bg-gray-100 cursor-pointer"
-                                  role="option"
-                                  aria-selected={pickupLocation === point}
-                                >
-                                  {point}
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </div>
+                            {pickupLocations.map(point => (
+                              <li
+                                key={point.name}
+                                onClick={() => {
+                                  setPickupLocation(point.name);
+                                  setIsDropdownOpen(false);
+                                }}
+                                className={`px-3.5 py-2.5 rounded-xl hover:bg-[#F4F7FB] cursor-pointer flex items-center justify-between text-xs font-bold transition-colors ${
+                                  pickupLocation === point.name ? 'bg-primary/10 text-primary' : 'text-[#2A3547]'
+                                }`}
+                                role="option"
+                                aria-selected={pickupLocation === point.name}
+                              >
+                                <span>{point.name}</span>
+                                {point.status === 'Live' && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-50 text-emerald-600 text-[10px] font-bold rounded-full border border-emerald-200/60">
+                                    <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse"></span>
+                                    Live
+                                  </span>
+                                )}
+                                {point.status === 'Upcoming' && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-amber-50 text-amber-600 text-[10px] font-bold rounded-full border border-amber-200/60">
+                                    Upcoming
+                                  </span>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
                       </div>
-                      
+                    </div>
+
+                    {/* Schedule Date-Time Pickers */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500">Pickup</label>
-                        <button type="button" onClick={() => setActivePicker('pickup')} className="mt-1 w-full text-left flex items-center bg-white border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-secondary/50 focus:border-input-focus text-text-body px-3 py-2">
-                          <CalendarIcon className="h-5 w-5 text-gray-400 mr-2" />
-                          <span className={pickupDateTime ? 'text-text-body' : 'text-text-muted'}>
-                            {pickupDateTime ? formatDateForDisplay(pickupDateTime) : 'Select Date & Time'}
+                        <label className="block text-xs font-bold uppercase tracking-wider text-[#7C8FAC] mb-1.5">Pickup Time</label>
+                        <button 
+                          type="button" 
+                          onClick={() => setActivePicker('pickup')} 
+                          className="w-full text-left flex items-center bg-[#F8FAFC] border border-[#EAEFF4] rounded-xl hover:border-slate-300 focus:bg-white text-xs font-bold text-[#2A3547] px-3.5 py-3 transition-all shadow-xs"
+                        >
+                          <CalendarIcon className="h-4 w-4 text-primary mr-2 shrink-0" />
+                          <span className={pickupDateTime ? 'text-[#2A3547]' : 'text-[#94A3B8] font-normal truncate'}>
+                            {pickupDateTime ? formatDateForDisplay(pickupDateTime) : 'Select Pickup'}
                           </span>
                         </button>
                       </div>
 
                       <div>
-                        <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500">Drop-off</label>
-                         <button type="button" onClick={() => setActivePicker('dropoff')} disabled={!pickupDateTime} className="mt-1 w-full text-left flex items-center bg-white border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-secondary/50 focus:border-input-focus text-text-body px-3 py-2 disabled:opacity-50 disabled:cursor-not-allowed">
-                          <CalendarIcon className="h-5 w-5 text-gray-400 mr-2" />
-                           <span className={dropoffDateTime ? 'text-text-body' : 'text-text-muted'}>
-                            {dropoffDateTime ? formatDateForDisplay(dropoffDateTime) : 'Select Date & Time'}
+                        <label className="block text-xs font-bold uppercase tracking-wider text-[#7C8FAC] mb-1.5">Drop-off Time</label>
+                        <button 
+                          type="button" 
+                          onClick={() => setActivePicker('dropoff')} 
+                          disabled={!pickupDateTime} 
+                          className="w-full text-left flex items-center bg-[#F8FAFC] border border-[#EAEFF4] rounded-xl hover:border-slate-300 focus:bg-white text-xs font-bold text-[#2A3547] px-3.5 py-3 transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          <CalendarIcon className="h-4 w-4 text-coral mr-2 shrink-0" />
+                          <span className={dropoffDateTime ? 'text-[#2A3547]' : 'text-[#94A3B8] font-normal truncate'}>
+                            {dropoffDateTime ? formatDateForDisplay(dropoffDateTime) : 'Select Drop'}
                           </span>
                         </button>
                       </div>
-                      
-                      {error && <p className="text-error pt-1 text-sm">{error}</p>}
-                      
+                    </div>
+
+                    {error && (
+                      <p className="text-rose-600 bg-rose-50 border border-rose-200 rounded-xl p-2.5 text-xs font-semibold">{error}</p>
+                    )}
+
+                    <div className="pt-2">
                       <button
                         onClick={handleSearchClick}
                         aria-label="Search for bikes"
-                        className="w-full bg-primary text-white font-bold py-3 px-6 rounded-lg hover:bg-opacity-90 transition-all"
+                        className="w-full bg-primary hover:bg-primary-dark text-white font-bold text-xs py-3.5 rounded-full shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 active:scale-98"
                       >
-                        Search Bikes
+                        <span>Search Available Vehicles</span>
+                        <span>→</span>
                       </button>
-                    </form>
+                    </div>
+                  </form>
                 </Card>
               </div>
             )}

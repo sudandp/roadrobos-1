@@ -1,0 +1,152 @@
+import { type Bike, type SearchParams } from '../types';
+
+export type View = 
+  | 'home' 
+  | 'searchResults' 
+  | 'bikeDetail' 
+  | 'booking' 
+  | 'confirmation' 
+  | 'about' 
+  | 'tariff' 
+  | 'faq' 
+  | 'terms' 
+  | 'contact' 
+  | 'offers' 
+  | 'partner' 
+  | 'howItWorks' 
+  | 'login' 
+  | 'managerLogin' 
+  | 'adminDashboard' 
+  | 'privacyPolicy' 
+  | 'cancellationPolicy' 
+  | 'press' 
+  | 'careers' 
+  | 'fleet';
+
+export const ROUTE_MAP: Record<string, View> = {
+  '/': 'home',
+  '': 'home',
+  '/privacy-policy': 'privacyPolicy',
+  '/privacy': 'privacyPolicy',
+  '/privacy-policy.html': 'privacyPolicy',
+  '/terms-of-service': 'terms',
+  '/terms': 'terms',
+  '/terms-and-conditions': 'terms',
+  '/terms-conditions': 'terms',
+  '/cancellation-policy': 'cancellationPolicy',
+  '/cancellation': 'cancellationPolicy',
+  '/cancellation-terms': 'cancellationPolicy',
+  '/about': 'about',
+  '/about-us': 'about',
+  '/pricing': 'tariff',
+  '/tariff': 'tariff',
+  '/rates': 'tariff',
+  '/faq': 'faq',
+  '/faqs': 'faq',
+  '/contact': 'contact',
+  '/contact-us': 'contact',
+  '/deals': 'offers',
+  '/offers': 'offers',
+  '/deals-and-offers': 'offers',
+  '/become-a-partner': 'partner',
+  '/partner': 'partner',
+  '/how-it-works': 'howItWorks',
+  '/howitworks': 'howItWorks',
+  '/press': 'press',
+  '/press-and-media': 'press',
+  '/careers': 'careers',
+  '/careers-and-hiring': 'careers',
+  '/fleet': 'fleet',
+  '/our-fleet': 'fleet',
+  '/admin-login': 'login',
+  '/login': 'login',
+  '/admin/login': 'login',
+  '/manager-login': 'managerLogin',
+  '/manager/login': 'managerLogin',
+  '/manager': 'managerLogin',
+  '/admin': 'adminDashboard',
+  '/admin-dashboard': 'adminDashboard',
+  '/admin/dashboard': 'adminDashboard',
+  '/search': 'searchResults',
+  '/booking': 'booking',
+  '/confirmation': 'confirmation',
+};
+
+export const VIEW_TO_PATH: Record<View, string> = {
+  home: '/',
+  privacyPolicy: '/privacy-policy',
+  terms: '/terms-of-service',
+  cancellationPolicy: '/cancellation-policy',
+  about: '/about',
+  tariff: '/pricing',
+  faq: '/faq',
+  contact: '/contact',
+  offers: '/deals',
+  partner: '/become-a-partner',
+  howItWorks: '/how-it-works',
+  press: '/press',
+  careers: '/careers',
+  fleet: '/fleet',
+  login: '/admin-login',
+  managerLogin: '/manager-login',
+  adminDashboard: '/admin',
+  searchResults: '/search',
+  bikeDetail: '/bike',
+  booking: '/booking',
+  confirmation: '/confirmation',
+};
+
+export const VIEW_TITLES: Record<View, string> = {
+  home: "RoAd RoBo's - Ride Smart, Rent Easy",
+  privacyPolicy: "Privacy Policy | RoAd RoBo's",
+  terms: "Terms of Service | RoAd RoBo's",
+  cancellationPolicy: "Cancellation Policy | RoAd RoBo's",
+  about: "About Us | RoAd RoBo's",
+  tariff: "Tariff & Pricing | RoAd RoBo's",
+  faq: "FAQs & Help Desk | RoAd RoBo's",
+  contact: "Contact Support | RoAd RoBo's",
+  offers: "Deals & Offers | RoAd RoBo's",
+  partner: "Become a Partner | RoAd RoBo's",
+  howItWorks: "How It Works | RoAd RoBo's",
+  press: "Press & Media | RoAd RoBo's",
+  careers: "Careers & Hiring | RoAd RoBo's",
+  fleet: "Our Fleet | RoAd RoBo's",
+  login: "Admin Portal | RoAd RoBo's",
+  managerLogin: "Manager Portal | RoAd RoBo's",
+  adminDashboard: "Admin Dashboard | RoAd RoBo's",
+  searchResults: "Available Bikes | RoAd RoBo's",
+  bikeDetail: "Bike Details | RoAd RoBo's",
+  booking: "Book Your Ride | RoAd RoBo's",
+  confirmation: "Booking Confirmed | RoAd RoBo's",
+};
+
+export const getViewFromPath = (pathname: string, hash: string = ''): View => {
+  if (typeof window === 'undefined') return 'home';
+  
+  const cleanPath = (pathname || '/').toLowerCase().replace(/\/$/, '') || '/';
+  if (ROUTE_MAP[cleanPath]) {
+    return ROUTE_MAP[cleanPath];
+  }
+  
+  // Check hash fallback (e.g., #privacy, #terms, etc.)
+  if (hash) {
+    const cleanHash = hash.replace(/^#\/?/, '').toLowerCase();
+    if (cleanHash === 'privacy' || cleanHash === 'privacy-policy') return 'privacyPolicy';
+    if (cleanHash === 'terms' || cleanHash === 'terms-of-service' || cleanHash === 'terms-and-conditions') return 'terms';
+    if (cleanHash === 'cancellation' || cleanHash === 'cancellation-policy') return 'cancellationPolicy';
+    if (cleanHash === 'about' || cleanHash === 'about-us') return 'about';
+    if (cleanHash === 'pricing' || cleanHash === 'tariff') return 'tariff';
+    if (cleanHash === 'faq' || cleanHash === 'faqs') return 'faq';
+    if (cleanHash === 'contact' || cleanHash === 'contact-us') return 'contact';
+    if (cleanHash === 'deals' || cleanHash === 'offers') return 'offers';
+    if (cleanHash === 'partner' || cleanHash === 'become-a-partner') return 'partner';
+    if (cleanHash === 'howitworks' || cleanHash === 'how-it-works') return 'howItWorks';
+    if (cleanHash === 'fleet' || cleanHash === 'our-fleet') return 'fleet';
+    if (cleanHash === 'press') return 'press';
+    if (cleanHash === 'careers') return 'careers';
+    if (cleanHash === 'adminlogin' || cleanHash === 'login' || cleanHash === 'admin-login') return 'login';
+    if (cleanHash === 'managerlogin' || cleanHash === 'manager-login') return 'managerLogin';
+  }
+  
+  return 'home';
+};

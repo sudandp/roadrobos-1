@@ -1,253 +1,325 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Card from './Card';
 import { type Transaction } from '../types';
+import { RefreshIcon, DocumentDownloadIcon } from './icons/Icons';
+import api from '../src/api';
+import DateRangeFilter, { FilterParams } from './DateRangeFilter';
 
 interface TransactionPanelProps {
-    transactions: Transaction[];
-    setTransactions: React.Dispatch<React.SetStateAction<Transaction[]>>;
+    transactions?: Transaction[];
+    setTransactions?: React.Dispatch<React.SetStateAction<Transaction[]>>;
 }
 
-const TransactionManagementPanel: React.FC<TransactionPanelProps> = ({ transactions, setTransactions }) => {
-    const [dateFilter, setDateFilter] = useState<'all' | 'today' | 'month' | 'year' | 'custom'>('all');
-    const [customStartDate, setCustomStartDate] = useState('');
-    const [customEndDate, setCustomEndDate] = useState('');
-    const [showCustomDatePicker, setShowCustomDatePicker] = useState(false);
+const TransactionManagementPanel: React.FC<TransactionPanelProps> = () => {
+    const [transactions, setTransactions] = useState<Transaction[]>([]);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState<string | null>(null);
 
-    // Filter transactions based on date filter
-    const filteredTransactions = transactions.filter(t => {
-        const transactionDate = new Date(t.date);
+    // Initial state matching today
+    const [filterParams, setFilterParams] = useState<FilterParams>(() => {
         const today = new Date();
-        today.setHours(0, 0, 0, 0);
-
-        switch (dateFilter) {
-            case 'today':
-                const transDate = new Date(transactionDate);
-                transDate.setHours(0, 0, 0, 0);
-                return transDate.getTime() === today.getTime();
-
-            case 'month':
-                return transactionDate.getMonth() === today.getMonth() &&
-                    transactionDate.getFullYear() === today.getFullYear();
-
-            case 'year':
-                return transactionDate.getFullYear() === today.getFullYear();
-
-            case 'custom':
-                if (!customStartDate || !customEndDate) return true;
-                const start = new Date(customStartDate);
-                const end = new Date(customEndDate);
-                end.setHours(23, 59, 59, 999);
-                return transactionDate >= start && transactionDate <= end;
-
-            case 'all':
-            default:
-                return true;
-        }
+        return {
+            year: today.getFullYear(),
+            month: today.getMonth() + 1
+        };
     });
 
-    const handleExport = () => {
-        const headers = ["Transaction ID", "Booking ID", "Customer Name", "Amount", "Status", "Date"];
-        const csvContent = "data:text/csv;charset=utf-8,"
-            + headers.join(",") + "\n"
-            + filteredTransactions.map(t => [t.id, t.bookingId, t.customerName, t.amount, t.status, new Date(t.date).toLocaleString()].join(",")).join("\n");
+    const [progress, setProgress] = useState(0);
 
-        const encodedUri = encodeURI(csvContent);
-        const link = document.createElement("a");
-        link.setAttribute("href", encodedUri);
-        link.setAttribute("download", `transactions-${dateFilter}.csv`);
+    // Simulate progress
+    useEffect(() => {
+        let interval: any;
+        if (loading) {
+            setProgress(0);
+            interval = setInterval(() => {
+                setProgress(prev => (prev >= 95 ? 95 : prev + Math.floor(Math.random() * 15) + 5));
+            }, 250);
+        } else {
+            setProgress(100);
+        }
+        return () => clearInterval(interval);
+    }, [loading]);
+
+    const fetchTransactions = async () => {
+        setLoading(true);
+        setError(null);
+
+        try {
+            const response = await api.admin.getRazorpayTransactions({
+                ...filterParams
+            });
+
+            if (response.success) {
+                setTransactions(response.transactions || []);
+            } else {
+                setError(response.error || 'Failed to fetch transactions');
+            }
+        } catch (err: any) {
+            setError(err.message || 'An error occurred while fetching transactions');
+            console.error('Transaction fetch error:', err);
+        } finally {
+            setTimeout(() => {
+                setLoading(false);
+            }, 600);
+        }
+    };
+
+    useEffect(() => {
+        fetchTransactions();
+    }, [filterParams]);
+
+    // Calculate statistics from fetched data
+    const totalTransactions = transactions.length;
+    const totalRevenue = transactions
+        .filter(t => t.status === 'Paid')
+        .reduce((sum, t) => sum + (t.amount || 0), 0);
+    const pendingAmount = transactions
+        .filter(t => t.status === 'Pending')
+        .reduce((sum, t) => sum + (t.amount || 0), 0);
+    const successRate = totalTransactions > 0
+        ? Math.round((transactions.filter(t => t.status === 'Paid').length / totalTransactions) * 100)
+        : 0;
+
+    const formatCurrency = (amount: number) => {
+        // Razorpay amounts are in paise, divide by 100
+        return `₹${(amount / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+
+    const formatDate = (dateString: string) => {
+        const date = new Date(dateString);
+        return date.toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    };
+
+    const getStatusColor = (status: string) => {
+        if (status === 'Paid') return 'bg-green-100 text-green-800';
+        if (status === 'Pending') return 'bg-yellow-100 text-yellow-800';
+        if (status === 'Failed') return 'bg-red-100 text-red-800';
+        return 'bg-gray-100 text-gray-800';
+    };
+
+    const exportToCSV = () => {
+        if (transactions.length === 0) {
+            alert('No transactions to export');
+            return;
+        }
+
+        const headers = ['Date', 'Time', 'Customer Name', 'Email', 'UTR Number', 'Amount', 'Status', 'Payment Method'];
+        const csvData = transactions.map(t => [
+            new Date(t.date).toLocaleDateString('en-IN'),
+            new Date(t.date).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+            t.customerName,
+            t.email || '',
+            t.razorpay_order_id || t.bookingId || t.id,
+            t.amount,
+            t.status,
+            t.payment_method || 'N/A'
+        ]);
+
+        const csvContent = [
+            headers.join(','),
+            ...csvData.map(row => row.map(cell => `"${cell}"`).join(','))
+        ].join('\n');
+
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement('a');
+        const url = URL.createObjectURL(blob);
+        link.setAttribute('href', url);
+        link.setAttribute('download', `transactions_report.csv`);
+        link.style.visibility = 'hidden';
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
     };
 
-    const handleDelete = (id: string) => {
-        if (window.confirm('Are you sure you want to delete this transaction record?')) {
-            setTransactions(currentTransactions => currentTransactions.filter(t => t.id !== id));
-        }
-    };
-
-    const handleApplyCustomFilter = () => {
-        if (customStartDate && customEndDate) {
-            setDateFilter('custom');
-            setShowCustomDatePicker(false);
-        } else {
-            alert('Please select both start and end dates');
-        }
-    };
-
     return (
-        <div className="animate-fade-in">
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
-                <div>
-                    <h1 className="text-3xl font-bold font-sans">Transactions</h1>
-                    <p className="text-gray-600 mt-1">View all payment records. Showing: {filteredTransactions.length} of {transactions.length}</p>
-                </div>
-                <button onClick={handleExport} className="border border-primary text-primary font-semibold py-2 px-4 rounded-lg flex items-center gap-2 hover:bg-gray-50 transition">
-                    Export to Excel (.csv)
-                </button>
-            </div>
-
-            {/* Date Filter Controls */}
-            <Card className="p-4 mb-6">
-                <div className="flex flex-col gap-4">
-                    <div className="flex flex-wrap gap-2">
-                        <button
-                            onClick={() => setDateFilter('all')}
-                            className={`px-4 py-2 rounded-lg text-sm font-medium transition ${dateFilter === 'all'
-                                ? 'bg-primary text-white shadow'
-                                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                                }`}
-                        >
-                            All Time
-                        </button>
-                        <button
-                            onClick={() => setDateFilter('today')}
-                            className={`px-4 py-2 rounded-lg text-sm font-medium transition ${dateFilter === 'today'
-                                ? 'bg-primary text-white shadow'
-                                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                                }`}
-                        >
-                            Today
-                        </button>
-                        <button
-                            onClick={() => setDateFilter('month')}
-                            className={`px-4 py-2 rounded-lg text-sm font-medium transition ${dateFilter === 'month'
-                                ? 'bg-primary text-white shadow'
-                                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                                }`}
-                        >
-                            This Month
-                        </button>
-                        <button
-                            onClick={() => setDateFilter('year')}
-                            className={`px-4 py-2 rounded-lg text-sm font-medium transition ${dateFilter === 'year'
-                                ? 'bg-primary text-white shadow'
-                                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                                }`}
-                        >
-                            This Year
-                        </button>
-                        <button
-                            onClick={() => setShowCustomDatePicker(!showCustomDatePicker)}
-                            className={`px-4 py-2 rounded-lg text-sm font-medium transition ${dateFilter === 'custom'
-                                ? 'bg-primary text-white shadow'
-                                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                                }`}
-                        >
-                            Custom Range
-                        </button>
-                    </div>
-
-                    {/* Custom Date Range Picker */}
-                    {showCustomDatePicker && (
-                        <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-end p-4 bg-gray-50 rounded-lg">
-                            <div className="flex-1">
-                                <label className="block text-sm font-medium text-gray-700 mb-1">Start Date</label>
-                                <input
-                                    type="date"
-                                    value={customStartDate}
-                                    onChange={(e) => setCustomStartDate(e.target.value)}
-                                    className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary"
-                                />
-                            </div>
-                            <div className="flex-1">
-                                <label className="block text-sm font-medium text-gray-700 mb-1">End Date</label>
-                                <input
-                                    type="date"
-                                    value={customEndDate}
-                                    onChange={(e) => setCustomEndDate(e.target.value)}
-                                    className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary"
-                                />
-                            </div>
-                            <button
-                                onClick={handleApplyCustomFilter}
-                                className="bg-primary text-white font-semibold py-2 px-6 rounded-lg hover:shadow transition"
-                            >
-                                Apply Filter
-                            </button>
+        <div className="animate-fade-in relative min-h-screen">
+            {/* Loading Overlay */}
+            {loading && (
+                <div className="absolute inset-0 z-50 flex flex-col items-center justify-start pt-32 bg-white/80 backdrop-blur-[2px] transition-all duration-300">
+                    <div className="sticky top-32 flex flex-col items-center w-full">
+                        <div className="text-5xl font-black text-primary mb-6 animate-pulse drop-shadow-sm">{progress}%</div>
+                        <div className="w-96 bg-gray-200 rounded-full h-4 overflow-hidden shadow-inner border border-gray-100">
+                            <div
+                                className="bg-gradient-to-r from-teal-600 to-teal-400 h-full rounded-full transition-all duration-200 ease-out shadow-[0_0_10px_rgba(20,184,166,0.5)]"
+                                style={{ width: `${progress}%` }}
+                            ></div>
                         </div>
-                    )}
+                        <p className="text-gray-600 mt-4 font-semibold tracking-wide uppercase text-sm">Fetching Transactions...</p>
+                    </div>
                 </div>
-            </Card>
+            )}
 
-            {/* Mobile Card View */}
-            <div className="md:hidden space-y-4">
-                {filteredTransactions.length === 0 ? (
-                    <Card className="p-8 text-center">
-                        <p className="text-gray-500">No transactions found for the selected date range.</p>
-                    </Card>
-                ) : (
-                    filteredTransactions.map(t => (
-                        <Card key={t.id} className="p-4 space-y-3 hover-lift">
-                            <div className="flex justify-between items-start">
-                                <div>
-                                    <div className="font-medium text-text-body">{t.customerName}</div>
-                                    <div className="font-mono text-xs text-text-muted">{t.id}</div>
-                                </div>
-                                <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${t.status === 'Paid' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}`}>
-                                    {t.status}
-                                </span>
-                            </div>
-                            <div className="border-t border-card pt-2 space-y-1 text-sm">
-                                <div className="flex justify-between"><span className="text-text-muted">Amount:</span><span className="font-bold text-text-body">₹{t.amount.toFixed(2)}</span></div>
-                                <div className="flex justify-between"><span className="text-text-muted">Date:</span><span className="font-medium text-text-body">{new Date(t.date).toLocaleDateString()}</span></div>
-                            </div>
-                            <div className="pt-2 border-t border-card flex justify-end gap-4">
-                                <button className="text-primary hover:underline font-medium text-sm">View</button>
-                                <button onClick={() => handleDelete(t.id)} className="text-error hover:underline font-medium text-sm">Delete</button>
-                            </div>
-                        </Card>
-                    ))
-                )}
+            {/* Header */}
+            <div className="flex flex-col md:flex-row md:justify-between md:items-center gap-4 mb-6">
+                <div>
+                    <h1 className="text-3xl font-bold text-text-body">Transaction Reconciliation</h1>
+                    <p className="text-gray-600 mt-1">View and manage Razorpay payment transactions.</p>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-3 items-center">
+
+                    <DateRangeFilter onFilterChange={setFilterParams} initialFilterType="month" />
+
+                    <button
+                        onClick={exportToCSV}
+                        className="bg-teal-700 hover:bg-teal-800 text-white font-semibold py-2.5 px-6 rounded-lg flex items-center gap-2 transition-all shadow-sm hover:shadow-md h-[42px]"
+                    >
+                        <DocumentDownloadIcon className="w-5 h-5" />
+                        Export
+                    </button>
+                    <button
+                        onClick={fetchTransactions}
+                        disabled={loading}
+                        className="bg-teal-700 hover:bg-teal-800 text-white font-semibold py-2.5 px-6 rounded-lg flex items-center gap-2 transition-all disabled:opacity-50 shadow-sm hover:shadow-md h-[42px]"
+                    >
+                        <RefreshIcon className={`w-5 h-5 ${loading ? 'animate-spin' : ''}`} />
+                        Refresh
+                    </button>
+                </div>
             </div>
 
-            {/* Desktop Table View */}
-            <div className="hidden md:block">
-                <Card hover className="overflow-hidden">
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-sm">
-                            <thead className="bg-gray-50">
-                                <tr>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Transaction ID</th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Customer</th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Amount</th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Status</th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Date</th>
-                                    <th className="px-6 py-3 text-right text-xs font-semibold text-text-muted uppercase tracking-wider">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody className="bg-white divide-y divide-card">
-                                {filteredTransactions.length === 0 ? (
+            <div className={`transition-all duration-300 ${loading ? 'opacity-40 blur-[1px] pointer-events-none' : 'opacity-100'}`}>
+
+                {/* Stats Cards - Always Visible */}
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+                    <Card className="p-5 bg-gradient-to-br from-emerald-50 to-green-50 border-l-4 border-emerald-500 shadow-sm hover:shadow-md transition-all">
+                        <div className="flex items-center justify-between">
+                            <div>
+                                <p className="text-sm font-semibold text-gray-600 mb-1">Total Credit</p>
+                                <h3 className="text-2xl font-bold text-emerald-700">
+                                    {formatCurrency(totalRevenue)}
+                                </h3>
+                            </div>
+                            <div className="bg-emerald-100 p-3 rounded-full">
+                                <svg className="w-6 h-6 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                                </svg>
+                            </div>
+                        </div>
+                    </Card>
+
+                    <Card className="p-5 bg-gradient-to-br from-red-50 to-pink-50 border-l-4 border-red-500 shadow-sm hover:shadow-md transition-all">
+                        <div className="flex items-center justify-between">
+                            <div>
+                                <p className="text-sm font-semibold text-gray-600 mb-1">Total Debit</p>
+                                <h3 className="text-2xl font-bold text-red-700">
+                                    ₹0.00
+                                </h3>
+                            </div>
+                            <div className="bg-red-100 p-3 rounded-full">
+                                <svg className="w-6 h-6 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 12H4" />
+                                </svg>
+                            </div>
+                        </div>
+                    </Card>
+
+                    <Card className="p-5 bg-gradient-to-br from-blue-50 to-indigo-50 border-l-4 border-blue-500 shadow-sm hover:shadow-md transition-all">
+                        <div className="flex items-center justify-between">
+                            <div>
+                                <p className="text-sm font-semibold text-gray-600 mb-1">Total Fees</p>
+                                <h3 className="text-2xl font-bold text-blue-700">
+                                    {formatCurrency(transactions.reduce((sum, t) => sum + (t.fee || 0), 0))}
+                                </h3>
+                            </div>
+                            <div className="bg-blue-100 p-3 rounded-full">
+                                <svg className="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                                </svg>
+                            </div>
+                        </div>
+                    </Card>
+
+                    <Card className="p-5 bg-gradient-to-br from-purple-50 to-violet-50 border-l-4 border-purple-500 shadow-sm hover:shadow-md transition-all">
+                        <div className="flex items-center justify-between">
+                            <div>
+                                <p className="text-sm font-semibold text-gray-600 mb-1">Total Tax</p>
+                                <h3 className="text-2xl font-bold text-purple-700">
+                                    {formatCurrency(transactions.reduce((sum, t) => sum + (t.tax || 0), 0))}
+                                </h3>
+                            </div>
+                            <div className="bg-purple-100 p-3 rounded-full">
+                                <svg className="w-6 h-6 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z" />
+                                </svg>
+                            </div>
+                        </div>
+                    </Card>
+                </div>
+                {/* Table */}
+                <Card className="overflow-hidden shadow-md">
+                    {/* Simplified render logic: if loading is controlled by overlay, we just show content or empty state */}
+                    {error ? (
+                        <div className="p-12 text-center">
+                            <div className="text-red-600 mb-4 text-lg font-medium">❌ {error}</div>
+                            <button onClick={fetchTransactions} className="text-primary hover:underline font-medium">Try Again</button>
+                        </div>
+                    ) : transactions.length === 0 ? (
+                        <div className="p-12 text-center">
+                            <DocumentDownloadIcon className="w-20 h-20 mx-auto text-gray-300 mb-4" />
+                            <h3 className="text-xl font-semibold text-gray-600 mb-2">No Transactions Found</h3>
+                            <p className="text-gray-500">No payment data available for selected period.</p>
+                        </div>
+                    ) : (
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-sm">
+                                <thead className="bg-gradient-to-r from-gray-50 to-gray-100">
                                     <tr>
-                                        <td colSpan={6} className="px-6 py-8 text-center text-gray-500">
-                                            No transactions found for the selected date range.
-                                        </td>
+                                        <th className="px-3 py-3 text-left text-xs font-bold text-gray-700 uppercase w-[10%]">Date</th>
+                                        <th className="px-3 py-3 text-left text-xs font-bold text-gray-700 uppercase w-[20%]">Customer</th>
+                                        <th className="px-3 py-3 text-left text-xs font-bold text-gray-700 uppercase w-[25%]">UTR Number</th>
+                                        <th className="px-3 py-3 text-right text-xs font-bold text-gray-700 uppercase w-[15%]">Amount</th>
+                                        <th className="px-3 py-3 text-left text-xs font-bold text-gray-700 uppercase w-[15%]">Method</th>
+                                        <th className="px-3 py-3 text-center text-xs font-bold text-gray-700 uppercase w-[15%]">Status</th>
                                     </tr>
-                                ) : (
-                                    filteredTransactions.map(t => (
-                                        <tr key={t.id} className="hover:bg-gray-50 transition-colors">
-                                            <td className="px-6 py-4 whitespace-nowrap font-mono text-xs text-text-body">{t.id}</td>
-                                            <td className="px-6 py-4 whitespace-nowrap font-medium text-text-body">{t.customerName}</td>
-                                            <td className="px-6 py-4 whitespace-nowrap text-text-body font-semibold">₹{t.amount.toFixed(2)}</td>
-                                            <td className="px-6 py-4 whitespace-nowrap">
-                                                <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${t.status === 'Paid' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}`}>
+                                </thead>
+                                <tbody className="bg-white divide-y divide-gray-100">
+                                    {transactions.map((t, idx) => (
+                                        <tr key={t.id} className={`hover:bg-blue-50/30 transition-colors ${idx % 2 === 0 ? 'bg-white' : 'bg-gray-50/30'}`}>
+                                            <td className="px-3 py-3 whitespace-nowrap">
+                                                <div className="text-sm font-medium text-gray-900">
+                                                    {new Date(t.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                                                </div>
+                                                <div className="text-xs text-gray-500">
+                                                    {new Date(t.date).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                                                </div>
+                                            </td>
+                                            <td className="px-3 py-3">
+                                                <div className="text-sm font-medium text-gray-900">{t.customerName}</div>
+                                                {t.email && t.email !== t.customerName && <div className="text-xs text-gray-500">{t.email}</div>}
+                                            </td>
+                                            <td className="px-3 py-3">
+                                                <span className="font-mono text-xs bg-indigo-50 text-indigo-700 px-2 py-1 rounded whitespace-nowrap border border-indigo-100 tracking-wide font-medium" title={t.utr || t.razorpay_payment_id || t.id}>
+                                                    {t.utr ? t.utr : (t.razorpay_payment_id || t.id || '-')}
+                                                </span>
+                                            </td>
+                                            <td className="px-3 py-3 text-right">
+                                                <div className="font-bold text-green-700 whitespace-nowrap">
+                                                    {formatCurrency(t.amount || 0)}
+                                                </div>
+                                            </td>
+                                            <td className="px-3 py-3 whitespace-nowrap">
+                                                <span className="text-sm text-gray-700 capitalize">
+                                                    {t.payment_method || 'N/A'}
+                                                </span>
+                                            </td>
+                                            <td className="px-3 py-3 whitespace-nowrap text-center">
+                                                <span className={`px-2 py-1 inline-flex text-xs font-semibold rounded-full ${t.status === 'Paid' || t.status === 'captured' ? 'bg-green-100 text-green-800' :
+                                                    t.status === 'Pending' ? 'bg-yellow-100 text-yellow-800' :
+                                                        t.status === 'Failed' ? 'bg-red-100 text-red-800' :
+                                                            'bg-gray-100 text-gray-800'
+                                                    }`}>
                                                     {t.status}
                                                 </span>
                                             </td>
-                                            <td className="px-6 py-4 whitespace-nowrap text-text-muted">{new Date(t.date).toLocaleDateString()}</td>
-                                            <td className="px-6 py-4 whitespace-nowrap text-right font-medium space-x-4">
-                                                <button className="text-primary hover:underline">View</button>
-                                                <button onClick={() => handleDelete(t.id)} className="text-error hover:underline">Delete</button>
-                                            </td>
                                         </tr>
-                                    ))
-                                )}
-                            </tbody>
-                        </table>
-                    </div>
-                </Card>
-            </div>
-        </div>
+                                    ))}
+                                </tbody>
+                            </table >
+                        </div >
+                    )}
+                </Card >
+            </div >
+        </div >
     );
 };
 

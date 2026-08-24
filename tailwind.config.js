@@ -15,33 +15,76 @@ export default {
                 'secondary-light': 'var(--color-secondary-light)',
                 warm: 'var(--color-warm)',
                 accent: 'var(--color-accent)',
+                canvas: '#F4F7FB',
                 card: 'var(--color-card)',
+                'card-border': '#EAEFF4',
                 input: 'var(--color-input)',
                 'input-focus': 'var(--color-input-focus)',
                 error: 'var(--color-error)',
                 'text-body': 'var(--color-text-body)',
                 'text-muted': 'var(--color-text-muted)',
+                
+                // Modern React Dashboard Palette (Flexy Inspired)
+                cyan: {
+                    50: '#E8F7F9',
+                    100: '#C7EDF2',
+                    400: '#22D3EE',
+                    500: '#03C9D7',
+                    600: '#00A1AD',
+                },
+                coral: {
+                    50: '#FEF2EE',
+                    100: '#FDE4DC',
+                    400: '#FB7185',
+                    500: '#FA896B',
+                    600: '#E06B4C',
+                },
+                indigo: {
+                    50: '#F0F5FF',
+                    100: '#DBE7FE',
+                    400: '#818CF8',
+                    500: '#5D87FF',
+                    600: '#4069E5',
+                },
+                mint: {
+                    50: '#EDFCF7',
+                    100: '#D5F9EE',
+                    400: '#34D399',
+                    500: '#13DEB9',
+                    600: '#0EB899',
+                },
+                amber: {
+                    50: '#FEF8EE',
+                    100: '#FDEED4',
+                    400: '#FBBF24',
+                    500: '#FFAE1F',
+                    600: '#D98F0D',
+                }
             },
             borderColor: {
-                card: 'var(--color-card)',
+                card: 'var(--color-card-border, #EAEFF4)',
                 input: 'var(--color-input)',
                 'input-focus': 'var(--color-input-focus)',
             },
             boxShadow: {
-                card: 'var(--shadow-card)',
-                'card-hover': 'var(--shadow-card-hover)',
+                card: '0 4px 20px -2px rgba(0, 0, 0, 0.05), 0 2px 6px -1px rgba(0, 0, 0, 0.02)',
+                'card-hover': '0 10px 25px -3px rgba(0, 0, 0, 0.08), 0 4px 10px -2px rgba(0, 0, 0, 0.03)',
+                widget: '0 8px 24px rgba(149, 157, 165, 0.1)',
             },
             borderRadius: {
-                card: 'var(--radius-card)',
+                card: '1rem',
+                '2xl': '1rem',
+                '3xl': '1.5rem',
             },
             ringColor: {
                 primary: 'var(--color-primary)',
             },
             fontFamily: {
-                sans: ['Inter', 'system-ui', 'sans-serif'],
-                heading: ['system-ui', 'sans-serif'],
+                sans: ['Inter', 'Plus Jakarta Sans', 'system-ui', 'sans-serif'],
+                heading: ['Plus Jakarta Sans', 'Inter', 'system-ui', 'sans-serif'],
             },
         },
     },
     plugins: [],
 }
+

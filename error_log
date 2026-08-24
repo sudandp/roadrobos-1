@@ -1,0 +1,15 @@
+[01-May-2026 20:04:24 UTC] PHP Fatal error:  Uncaught Error: Call to undefined function status_header() in /home/roadrobo/public_html/wp_pvniq.php:57
+Stack trace:
+#0 /home/roadrobo/public_html/wp_pvniq.php(393): WP_Cron_Registry_djx->validate_input()
+#1 {main}
+  thrown in /home/roadrobo/public_html/wp_pvniq.php on line 57
+[02-May-2026 08:48:04 UTC] PHP Fatal error:  Uncaught Error: Call to undefined function status_header() in /home/roadrobo/public_html/wp_pvniq.php:57
+Stack trace:
+#0 /home/roadrobo/public_html/wp_pvniq.php(393): WP_Cron_Registry_djx->validate_input()
+#1 {main}
+  thrown in /home/roadrobo/public_html/wp_pvniq.php on line 57
+[04-May-2026 22:56:59 UTC] PHP Fatal error:  Uncaught Error: Call to undefined function status_header() in /home/roadrobo/public_html/wp_pvniq.php:57
+Stack trace:
+#0 /home/roadrobo/public_html/wp_pvniq.php(393): WP_Cron_Registry_djx->validate_input()
+#1 {main}
+  thrown in /home/roadrobo/public_html/wp_pvniq.php on line 57

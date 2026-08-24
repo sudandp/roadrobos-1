@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { type Bike } from '../types';
-import Card from './Card';
 
 interface BikeCardProps {
     bike: Bike;
@@ -13,62 +12,142 @@ const BikeCard: React.FC<BikeCardProps> = ({ bike, onSelectBike }) => {
 
     const displayImage = bike.images[selectedImageIndex] || bike.images[0];
 
+    const isElectric = bike.type === 'Electric';
+    const isSuperbike = bike.type === 'Superbike';
+
     return (
-        <Card className="overflow-hidden transform transition-all hover:shadow-md hover:-translate-y-1 group">
-            <div className={`h-56 flex items-center justify-center p-4 transition-colors ${!isImageLoaded ? 'bg-gray-200 animate-pulse' : 'bg-gray-100'}`}>
-                <img
-                    src={displayImage}
-                    alt={`${bike.name} side profile`}
-                    className={`w-full h-full object-contain transition-opacity duration-300 ${isImageLoaded ? 'opacity-100' : 'opacity-0'}`}
-                    onLoad={() => setIsImageLoaded(true)}
-                />
-            </div>
-            {bike.colorVariants && (
-                <div className="px-5 pt-3 pb-0">
-                    <div className="flex gap-1.5 flex-wrap justify-center">
-                        {bike.colorVariants.map((variant) => (
-                            <button
-                                key={variant.imageIndex}
-                                onClick={() => setSelectedImageIndex(variant.imageIndex)}
-                                className={`w-6 h-6 rounded-full border-2 transition-all hover:scale-110 ${selectedImageIndex === variant.imageIndex
-                                    ? 'border-primary ring-2 ring-primary ring-offset-1'
-                                    : 'border-gray-300 hover:border-gray-500'
+        <div className="bg-white rounded-3xl border border-[#EAEFF4] shadow-[0_8px_30px_rgb(0,0,0,0.05)] hover:shadow-[0_20px_45px_rgba(8,76,62,0.12)] hover:border-emerald-500/30 transition-all duration-300 transform hover:-translate-y-2 flex flex-col justify-between overflow-hidden group">
+            
+            {/* Top Image Stage */}
+            <div>
+                <div className="h-56 relative flex items-center justify-center p-6 bg-gradient-to-b from-[#F8FAFC] via-[#F4F7FB] to-[#EEF2F6] overflow-hidden">
+                    
+                    {/* Background Radial Spotlight */}
+                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_70%,rgba(16,185,129,0.12)_0%,transparent_70%)] pointer-events-none"></div>
+
+                    {/* Top Left: Category Badge */}
+                    <div className="absolute top-3.5 left-3.5 z-10">
+                        <span className={`inline-flex items-center gap-1 px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider rounded-full shadow-2xs ${
+                            isElectric
+                                ? 'bg-emerald-600 text-white'
+                                : isSuperbike
+                                ? 'bg-indigo-600 text-white'
+                                : 'bg-slate-800 text-white'
+                        }`}>
+                            {isElectric ? '⚡ Electric' : isSuperbike ? '🏍️ Superbike' : '🛵 ' + bike.type}
+                        </span>
+                    </div>
+
+                    {/* Top Right: Availability Badge */}
+                    <div className="absolute top-3.5 right-3.5 z-10">
+                        <span className={`inline-flex items-center gap-1.5 px-3 py-1 text-[10px] font-extrabold rounded-full border backdrop-blur-xs shadow-2xs ${
+                            bike.availability === 'Available'
+                                ? 'bg-white/90 text-emerald-700 border-emerald-300'
+                                : bike.availability === 'Limited'
+                                ? 'bg-white/90 text-amber-700 border-amber-300'
+                                : 'bg-white/90 text-slate-500 border-slate-300'
+                        }`}>
+                            <span className={`w-1.5 h-1.5 rounded-full ${
+                                bike.availability === 'Available' ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
+                            }`}></span>
+                            <span>{bike.availability}</span>
+                        </span>
+                    </div>
+
+                    {/* Bike Image */}
+                    <img
+                        src={displayImage}
+                        alt={`${bike.name} rental`}
+                        className={`max-h-[175px] w-auto object-contain transition-all duration-500 group-hover:scale-110 drop-shadow-[0_12px_20px_rgba(0,0,0,0.15)] ${isImageLoaded ? 'opacity-100 scale-100' : 'opacity-0 scale-95'}`}
+                        onLoad={() => setIsImageLoaded(true)}
+                    />
+                </div>
+
+                {/* Color Variants Swatches */}
+                {bike.colorVariants && bike.colorVariants.length > 0 && (
+                    <div className="px-6 pt-3 pb-0 flex items-center justify-between border-b border-slate-100/80">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            Colors ({bike.colorVariants.length})
+                        </span>
+                        <div className="flex gap-1.5 py-1.5">
+                            {bike.colorVariants.map((variant) => (
+                                <button
+                                    key={variant.imageIndex}
+                                    onClick={() => setSelectedImageIndex(variant.imageIndex)}
+                                    className={`w-4 h-4 rounded-full border-2 transition-all hover:scale-125 ${
+                                        selectedImageIndex === variant.imageIndex
+                                            ? 'border-primary ring-2 ring-primary/40 ring-offset-1 scale-110'
+                                            : 'border-slate-300 hover:border-slate-400'
                                     }`}
-                                style={{
-                                    background: `linear-gradient(135deg, hsl(${variant.imageIndex * 20}, 70%, 60%), hsl(${variant.imageIndex * 20 + 40}, 70%, 50%))`
-                                }}
-                                title={variant.colorName}
-                                aria-label={`Select ${variant.colorName}`}
-                            />
-                        ))}
+                                    style={{
+                                        background: `linear-gradient(135deg, hsl(${variant.imageIndex * 35}, 75%, 55%), hsl(${variant.imageIndex * 35 + 40}, 75%, 45%))`
+                                    }}
+                                    title={variant.colorName}
+                                    aria-label={`Select ${variant.colorName}`}
+                                />
+                            ))}
+                        </div>
+                    </div>
+                )}
+
+                {/* Content & Specs */}
+                <div className="p-6 pb-0">
+                    <div className="flex items-start justify-between gap-2">
+                        <div>
+                            <h3 className="text-lg font-extrabold text-[#2A3547] group-hover:text-primary transition-colors tracking-tight">
+                                {bike.name}
+                            </h3>
+                            <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                                <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-md">
+                                    {bike.specs.cc}
+                                </span>
+                                <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-md">
+                                    {bike.specs.transmission}
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Pricing Grid */}
+                    <div className="mt-4 pt-3.5 border-t border-slate-100 flex items-end justify-between">
+                        <div>
+                            <div className="flex items-baseline gap-1">
+                                <span className="text-primary font-black text-2xl tracking-tight leading-none">
+                                    ₹{bike.price.hour}
+                                </span>
+                                <span className="text-xs font-bold text-slate-400">/hr</span>
+                            </div>
+                            <span className="text-[11px] font-semibold text-slate-500 block mt-0.5">
+                                ₹{bike.price.day} per full day
+                            </span>
+                        </div>
+
+                        <div className="text-right">
+                            <span className="text-[10px] font-bold text-slate-400 block uppercase tracking-wider">
+                                Refundable Deposit
+                            </span>
+                            <span className="text-xs font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded-md inline-block mt-0.5">
+                                ₹{bike.deposit}
+                            </span>
+                        </div>
                     </div>
                 </div>
-            )}
-            <div className="p-5">
-                <div className="flex justify-between items-start">
-                    <h3 className="text-lg font-bold text-primary">{bike.name}</h3>
-                    <span className={`px-3 py-1 text-xs font-semibold rounded-full ${bike.availability === 'Available' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}`}>
-                        {bike.availability}
-                    </span>
-                </div>
-                <p className="text-sm text-gray-500 mt-1">{bike.specs.cc} | {bike.specs.transmission}</p>
-                <div className="mt-4 flex justify-between items-center">
-                    <div>
-                        <p className="text-primary font-bold text-lg">₹{bike.price.hour}<span className="text-sm font-normal text-gray-500">/hr</span></p>
-                        <p className="text-gray-500 text-sm">₹{bike.price.day}/day</p>
-                    </div>
-                    <p className="text-sm text-gray-500">Deposit: ₹{bike.deposit}</p>
-                </div>
+            </div>
+
+            {/* Action CTA Button */}
+            <div className="p-6 pt-5">
                 <button
                     onClick={() => onSelectBike(bike)}
                     aria-label={`View details for ${bike.name}`}
-                    className="w-full mt-5 bg-primary text-white font-semibold py-2.5 rounded-lg hover:bg-opacity-90 transition-all"
+                    className="w-full bg-[#084C3E] hover:bg-[#05362B] text-white font-bold text-xs py-3.5 px-4 rounded-xl shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/30 transition-all flex items-center justify-center gap-2 group/btn active:scale-[0.99]"
                 >
-                    View Details
+                    <span>View Details & Book</span>
+                    <span className="group-hover/btn:translate-x-1 transition-transform">→</span>
                 </button>
             </div>
-        </Card>
+
+        </div>
     );
-}
+};
 
 export default React.memo(BikeCard);

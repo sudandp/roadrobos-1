@@ -18,52 +18,50 @@ interface BookingPageProps {
 
 const ProgressIndicator: React.FC<{ step: number }> = ({ step }) => {
   const steps = [
-    { name: 'Summary', icon: <CheckCircleIcon /> },
-    { name: 'Details', icon: <UserCircleIcon /> },
-    { name: 'Payment', icon: <CreditCardIcon /> },
+    { name: 'Ride Summary', num: 1 },
+    { name: 'Rider Details & KYC', num: 2 },
+    { name: 'Payment & Confirm', num: 3 },
   ];
   return (
-    <nav aria-label="Progress">
-      <div className="flex justify-center">
-        <ol role="list" className="flex items-center">
-          {steps.map((s, index) => (
-            <li key={s.name} className={`relative ${index !== steps.length - 1 ? 'pr-12 sm:pr-20' : ''}`}>
-              {index < step ? (
-                <>
-                  <div className="absolute inset-0 flex items-center" aria-hidden="true">
-                    <div className="h-0.5 w-full bg-secondary"></div>
-                  </div>
-                  <div className="relative flex h-8 w-8 items-center justify-center bg-secondary rounded-full">
-                    <CheckCircleIcon className="h-5 w-5 text-white" aria-hidden="true" />
-                  </div>
-                </>
-              ) : index === step ? (
-                <>
-                  <div className="absolute inset-0 flex items-center" aria-hidden="true">
-                    <div className="h-0.5 w-full bg-gray-200"></div>
-                  </div>
-                  <div className="relative flex h-8 w-8 items-center justify-center bg-white border-2 border-secondary rounded-full" aria-current="step">
-                    <span className="h-2.5 w-2.5 bg-secondary rounded-full" aria-hidden="true"></span>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="absolute inset-0 flex items-center" aria-hidden="true">
-                    <div className="h-0.5 w-full bg-gray-200"></div>
-                  </div>
-                  <div className="group relative flex h-8 w-8 items-center justify-center bg-white border-2 border-gray-300 rounded-full">
-                    <span className="h-2.5 w-2.5 bg-transparent rounded-full" aria-hidden="true"></span>
-                  </div>
-                </>
-              )}
-              <span className={`absolute top-10 left-0 whitespace-nowrap text-center text-xs sm:text-sm font-medium ${index <= step ? 'text-primary' : 'text-gray-500'}`} style={{ transform: 'translateX(-50%)', left: '1rem' }}>{s.name}</span>
-            </li>
-          ))}
-        </ol>
+    <nav aria-label="Booking Progress" className="max-w-2xl mx-auto mb-8">
+      <div className="flex items-center justify-between relative">
+        <div className="absolute top-1/2 left-0 right-0 h-1 bg-[#EAEFF4] -translate-y-1/2 z-0 rounded-full"></div>
+        <div 
+          className="absolute top-1/2 left-0 h-1 bg-gradient-to-r from-primary to-primary-light -translate-y-1/2 z-0 rounded-full transition-all duration-500"
+          style={{ width: `${(step / (steps.length - 1)) * 100}%` }}
+        ></div>
+
+        {steps.map((s, index) => {
+          const isCompleted = index < step;
+          const isCurrent = index === step;
+          return (
+            <div key={s.name} className="relative z-10 flex flex-col items-center">
+              <div 
+                className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-xs transition-all duration-300 shadow-sm ${
+                  isCompleted
+                    ? 'bg-primary text-white scale-105 shadow-primary/20'
+                    : isCurrent
+                    ? 'bg-white border-2 border-primary text-primary ring-4 ring-primary/15 scale-110 font-black'
+                    : 'bg-white border-2 border-[#EAEFF4] text-[#7C8FAC]'
+                }`}
+              >
+                {isCompleted ? '✓' : s.num}
+              </div>
+              <span 
+                className={`mt-2 text-xs font-bold whitespace-nowrap transition-colors ${
+                  isCurrent ? 'text-primary' : isCompleted ? 'text-[#2A3547]' : 'text-[#7C8FAC]'
+                }`}
+              >
+                {s.name}
+              </span>
+            </div>
+          );
+        })}
       </div>
     </nav>
   );
 };
+
 
 
 const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBooking, onBack, offers, usedCoupons }) => {
@@ -288,7 +286,12 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
     }
     if (!panCardFile) newErrors.panCardDocument = 'PAN card document is required.';
     if (!riderInfo.vehicleIdNumber) newErrors.vehicleIdNumber = 'Vehicle ID number is required.';
-    if (!drivingLicenceFile) newErrors.document = 'Please upload your driving licence.';
+
+    // Driving License - Only required for non-electric vehicles
+    if (bike.type !== 'Electric' && !drivingLicenceFile) {
+      newErrors.document = 'Please upload your driving licence.';
+    }
+
     if (!termsAccepted) newErrors.terms = 'You must accept the terms and conditions.';
     if (!documentsAcknowledged) newErrors.documents = 'You must acknowledge the document submission requirement.';
 
@@ -326,7 +329,7 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
       const documentUrls = await uploadBookingDocuments({
         aadhaar: aadhaarFile || undefined,
         pan: panCardFile || undefined,
-        license: drivingLicenceFile || undefined
+        license: bike.type !== 'Electric' ? (drivingLicenceFile || undefined) : undefined
       });
       console.log('Document URLs:', documentUrls);
 
@@ -441,7 +444,7 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
       const documentUrls = await uploadBookingDocuments({
         aadhaar: aadhaarFile || undefined,
         pan: panCardFile || undefined,
-        license: drivingLicenceFile || undefined
+        license: bike.type !== 'Electric' ? (drivingLicenceFile || undefined) : undefined
       });
       console.log('Document URLs:', documentUrls);
 
@@ -512,21 +515,31 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
 
   return (
     <>
-      <div className="bg-accent min-h-screen py-12">
+      <div className="bg-[#F4F7FB] min-h-screen py-12">
+
+
         <div className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-4xl">
-          <div className="bg-white p-4 sm:p-8 rounded-xl shadow-md mb-8">
+          <div className="bg-white p-6 sm:p-8 rounded-3xl border border-[#EAEFF4] shadow-[0_10px_35px_-5px_rgba(0,0,0,0.05)] mb-8">
             <ProgressIndicator step={step} />
           </div>
 
           {step === 0 && (
-            <div className="bg-white p-8 rounded-xl shadow-md">
-              <h2 className="text-xl font-heading font-extrabold uppercase tracking-widest mb-6">Step 1: Confirm Your Booking Summary</h2>
+            <div className="bg-white p-8 rounded-3xl border border-[#EAEFF4] shadow-[0_10px_35px_-5px_rgba(0,0,0,0.05)]">
+              <div className="flex items-center gap-3 mb-6 pb-4 border-b border-[#EAEFF4]">
+                <div className="w-8 h-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-black text-sm">
+                  1
+                </div>
+                <h2 className="text-xl font-extrabold text-[#2A3547]">Confirm Your Booking Summary</h2>
+              </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                 <div>
-                  <img src={bike.images[0]} alt={bike.name} className="w-full rounded-lg shadow-sm" />
-                  <h3 className="text-xl font-bold mt-4">{bike.name}</h3>
-                  <p className="text-gray-600">{bike.specs.cc} | {bike.type}</p>
+                  <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-[#EAEFF4] flex items-center justify-center">
+                    <img src={bike.images[0]} alt={bike.name} className="w-full h-48 object-contain" />
+                  </div>
+                  <h3 className="text-xl font-extrabold text-[#2A3547] mt-4">{bike.name}</h3>
+                  <p className="text-xs font-semibold text-[#7C8FAC] mt-0.5">{bike.specs.cc} • {bike.type} • {bike.specs.transmission}</p>
                 </div>
+
                 <div className="space-y-4">
                   <div>
                     <h4 className="font-semibold text-lg">Trip Details</h4>
@@ -745,14 +758,21 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
                   </div>
                   <div>
                     <label htmlFor="localAddressProof" className="block text-sm font-medium text-gray-700">Local Address Proof</label>
-                    <input
-                      type="text"
+                    <select
                       id="localAddressProof"
                       value={riderInfo.localAddressProof || ''}
                       onChange={e => handleRiderInfoChange('localAddressProof', e.target.value)}
                       className={inputClasses(false)}
-                      placeholder="e.g., Utility Bill, Rental Agreement"
-                    />
+                    >
+                      <option value="">Select proof type</option>
+                      <option value="Aadhaar Card">Aadhaar Card</option>
+                      <option value="Voter ID">Voter ID</option>
+                      <option value="Passport">Passport</option>
+                      <option value="Driving License">Driving License</option>
+                      <option value="Electricity Bill">Electricity Bill</option>
+                      <option value="Rent Agreement">Rent Agreement</option>
+                      <option value="Water Bill">Water Bill</option>
+                    </select>
                   </div>
                 </div>
 
@@ -1041,8 +1061,8 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
                         handleRiderInfoChange('vehicleName', newName);
                         const bike = bikes.find(b => b.name === newName);
                         if (bike) {
-                          const type = bike.type === 'Electric' ? 'Electric' : 'Gear';
-                          handleRiderInfoChange('vehicleType', type);
+                          // Map vehicle type correctly - keep actual type from bike data
+                          handleRiderInfoChange('vehicleType', bike.type);
 
                           // Extract color from vehicle name if present
                           // Format: "Vehicle Name (Color)"
@@ -1078,7 +1098,9 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
                     >
                       <option value="">Select type</option>
                       <option value="Electric">Electric</option>
-                      <option value="Gear">Gear</option>
+                      <option value="Scooter">Scooter</option>
+                      <option value="Gear">Fuel</option>
+                      <option value="Superbike">Superbike</option>
                     </select>
                   </div>
                 </div>
@@ -1124,24 +1146,50 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
                 </div>
               </div>
 
-              {/* Driving License Upload */}
-              <div className="mb-6">
-                <label htmlFor="document" className="block text-sm font-medium text-gray-700">Upload Driving Licence (PDF/JPG) *</label>
-                <div className={`mt-1 flex justify-center px-6 pt-5 pb-6 border-2 ${errors.document ? 'border-red-500' : 'border-gray-300'} border-dashed rounded-md`}>
-                  <div className="space-y-1 text-center">
-                    <DocumentTextIcon className="mx-auto h-12 w-12 text-gray-400" />
-                    <div className="flex text-sm text-gray-600">
-                      <label htmlFor="file-upload" className="relative cursor-pointer bg-white rounded-md font-medium text-primary hover:text-secondary focus-within:outline-none">
-                        <span>{drivingLicenceFile ? drivingLicenceFile.name : 'Upload a file'}</span>
-                        <input id="file-upload" name="file-upload" type="file" className="sr-only" onChange={e => setDrivingLicenceFile(e.target.files ? e.target.files[0] : null)} />
-                      </label>
-                      <p className="pl-1">{!drivingLicenceFile && 'or drag and drop'}</p>
+              {/* Driving License Upload - Only for non-electric vehicles */}
+              {bike.type !== 'Electric' && (
+                <div className="mb-6">
+                  <label htmlFor="document" className="block text-sm font-medium text-gray-700">Upload Driving Licence (PDF/JPG) *</label>
+                  <div className={`mt-1 flex justify-center px-6 pt-5 pb-6 border-2 ${errors.document ? 'border-red-500' : 'border-gray-300'} border-dashed rounded-md`}>
+                    <div className="space-y-1 text-center">
+                      <DocumentTextIcon className="mx-auto h-12 w-12 text-gray-400" />
+                      <div className="flex text-sm text-gray-600">
+                        <label htmlFor="file-upload" className="relative cursor-pointer bg-white rounded-md font-medium text-primary hover:text-secondary focus-within:outline-none">
+                          <span>{drivingLicenceFile ? drivingLicenceFile.name : 'Upload a file'}</span>
+                          <input id="file-upload" name="file-upload" type="file" className="sr-only" onChange={e => setDrivingLicenceFile(e.target.files ? e.target.files[0] : null)} />
+                        </label>
+                        <p className="pl-1">{!drivingLicenceFile && 'or drag and drop'}</p>
+                      </div>
+                      <p className="text-xs text-gray-500">PNG, JPG, PDF up to 10MB</p>
                     </div>
-                    <p className="text-xs text-gray-500">PNG, JPG, PDF up to 10MB</p>
+                  </div>
+                  {errors.document && <p className="text-red-500 text-xs mt-1">{errors.document}</p>}
+                </div>
+              )}
+
+              {/* Info banner for electric vehicles */}
+              {bike.type === 'Electric' && (
+                <div className="mb-6 p-4 bg-gradient-to-r from-green-50 to-emerald-50 border-l-4 border-green-500 rounded-lg shadow-sm">
+                  <div className="flex items-start gap-3">
+                    <div className="flex-shrink-0">
+                      <svg className="w-6 h-6 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
+                      </svg>
+                    </div>
+                    <div className="flex-1">
+                      <h4 className="text-sm font-bold text-green-900 mb-1 flex items-center gap-2">
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                        No Driving License Required
+                      </h4>
+                      <p className="text-xs text-green-800 leading-relaxed">
+                        Electric scooters with low-power motors do not require a driving license. Your identity cards (Aadhaar & PAN) are sufficient for booking. Book a vehicle and enjoy the ride with no fuel. Save money and ride green
+                      </p>
+                    </div>
                   </div>
                 </div>
-                {errors.document && <p className="text-red-500 text-xs mt-1">{errors.document}</p>}
-              </div>
+              )}
               {/* Document Submission Acknowledgment */}
               <div className="flex items-start mb-6">
                 <div className="flex items-center h-5">

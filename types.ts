@@ -33,6 +33,11 @@ export interface Bike {
   colorVariants?: { colorName: string; imageIndex: number }[];
 }
 
+// Helper function to display user-friendly bike type names
+export const getBikeTypeDisplay = (type: string): string => {
+  return type === 'Gear' ? 'Fuel' : type;
+};
+
 export interface FAQItem {
   question: string;
   answer: string;
@@ -41,6 +46,13 @@ export interface FAQItem {
 export interface City {
   name: string;
   image: string;
+}
+
+export type PickupLocationStatus = 'Live' | 'Upcoming' | 'Under Construction';
+
+export interface PickupLocation {
+  name: string;
+  status: PickupLocationStatus;
 }
 
 export interface SearchParams {
@@ -219,6 +231,13 @@ export interface Transaction {
   amount: number;
   status: 'Paid' | 'Pending' | 'Failed';
   date: string;
+  razorpay_order_id?: string;
+  razorpay_payment_id?: string;
+  razorpay_signature?: string;
+  payment_method?: string;
+  created_at?: string;
+  updated_at?: string;
+  utr?: string;
 }
 
 export interface SiteContent {

@@ -392,21 +392,62 @@ export const utilityAPI = {
 // ============================================================================
 
 export const adminAPI = {
-    getDashboardStats: async () => {
-        // Get total bookings count
-        const { count: bookingCount } = await supabase.from('bookings').select('*', { count: 'exact', head: true });
+    getDashboardStats: async (params?: { year?: number; month?: number; day?: number; startDate?: string; endDate?: string }) => {
+        // Prepare Date Filters for Bookings
+        let bookingFilter = supabase
+            .from('bookings')
+            .select('*', { count: 'exact', head: true });
 
-        // Get total revenue from paid transactions
-        const { data: revenueData } = await supabase
-            .from('transactions')
-            .select('amount')
-            .eq('status', 'paid');
-        const totalRevenue = revenueData?.reduce((sum: number, t: any) => sum + (t.amount || 0), 0) || 0;
+        let revenueBookingFilter = supabase
+            .from('bookings')
+            .select('total_fare, total_payable')
+            .ilike('payment_status', 'paid')
+            .eq('payment_mode', 'CASH');
+
+        if (params) {
+            if (params.startDate && params.endDate) {
+                const start = `${params.startDate} 00:00:00`;
+                const end = `${params.endDate} 23:59:59`;
+                bookingFilter = bookingFilter.gte('created_at', start).lte('created_at', end);
+                revenueBookingFilter = revenueBookingFilter.gte('created_at', start).lte('created_at', end);
+            } else if (params.year && params.month && params.day) {
+                const dateStr = `${params.year}-${String(params.month).padStart(2, '0')}-${String(params.day).padStart(2, '0')}`;
+                bookingFilter = bookingFilter.gte('created_at', `${dateStr} 00:00:00`).lte('created_at', `${dateStr} 23:59:59`);
+                revenueBookingFilter = revenueBookingFilter.gte('created_at', `${dateStr} 00:00:00`).lte('created_at', `${dateStr} 23:59:59`);
+            } else if (params.year && params.month) {
+                const start = `${params.year}-${String(params.month).padStart(2, '0')}-01`;
+                const lastDay = new Date(params.year, params.month, 0).getDate();
+                const end = `${params.year}-${String(params.month).padStart(2, '0')}-${lastDay}`;
+                bookingFilter = bookingFilter.gte('created_at', `${start} 00:00:00`).lte('created_at', `${end} 23:59:59`);
+                revenueBookingFilter = revenueBookingFilter.gte('created_at', `${start} 00:00:00`).lte('created_at', `${end} 23:59:59`);
+            }
+        }
+
+        // Get total bookings count
+        const { count: bookingCount } = await bookingFilter;
+
+        // Get total revenue: Bookings (Paid, CASH only) + Settlements (Credit)
+        const { data: bookingData } = await revenueBookingFilter;
+
+        const bookingRevenue = bookingData?.reduce((sum: number, b: any) => sum + (Number(b.total_payable) || Number(b.total_fare) || 0), 0) || 0;
+
+        // Fetch Settlements from Razorpay via Edge Function
+        const today = new Date();
+        const settlementBody = params && (params.year || params.startDate) ? params : { year: today.getFullYear(), month: today.getMonth() + 1 };
+
+        const { data: settlementResponse } = await supabase.functions.invoke('fetch-settlements', {
+            body: settlementBody
+        });
+
+        // Settlement API returns values in paise (divide by 100 for INR)
+        const settlementRevenue = settlementResponse?.settlements?.reduce((sum: number, s: any) => sum + ((Number(s.credit) || 0) / 100), 0) || 0;
+
+        const totalRevenue = bookingRevenue + settlementRevenue;
 
         // Get bike count for fleet utilization
         const { count: bikeCount } = await supabase.from('bikes').select('*', { count: 'exact', head: true });
         const { count: activeBookings } = await supabase.from('bookings').select('*', { count: 'exact', head: true }).eq('status', 'confirmed');
-        const fleetUtilization = bikeCount ? Math.round((activeBookings || 0) / bikeCount * 100) : 0;
+        const fleetUtilization = bikeCount > 0 ? (activeBookings / bikeCount) * 100 : 0;
 
         // Get new applications count
         const { count: newApplications } = await supabase.from('job_applications').select('*', { count: 'exact', head: true }).eq('status', 'Pending');
@@ -428,6 +469,67 @@ export const adminAPI = {
         };
     },
 
+    // Generic Reports Data Fetcher
+    getReportsData: async (params?: { year?: number; month?: number; day?: number; startDate?: string; endDate?: string }) => {
+        // 1. Fetch Bookings (for Volume & Cash Revenue)
+        let bookingQuery = supabase
+            .from('bookings')
+            .select('created_at, total_fare, total_payable, payment_status, payment_mode, status');
+
+        if (params) {
+            if (params.startDate && params.endDate) {
+                const start = `${params.startDate} 00:00:00`;
+                const end = `${params.endDate} 23:59:59`;
+                bookingQuery = bookingQuery.gte('created_at', start).lte('created_at', end);
+            } else if (params.year && params.month && params.day) {
+                const dateStr = `${params.year}-${String(params.month).padStart(2, '0')}-${String(params.day).padStart(2, '0')}`;
+                bookingQuery = bookingQuery.gte('created_at', `${dateStr} 00:00:00`).lte('created_at', `${dateStr} 23:59:59`);
+            } else if (params.year && params.month) {
+                const start = `${params.year}-${String(params.month).padStart(2, '0')}-01`;
+                const lastDay = new Date(params.year, params.month, 0).getDate();
+                const end = `${params.year}-${String(params.month).padStart(2, '0')}-${lastDay}`;
+                bookingQuery = bookingQuery.gte('created_at', `${start} 00:00:00`).lte('created_at', `${end} 23:59:59`);
+            }
+        }
+
+        const { data: bookings } = await bookingQuery;
+
+        // 2. Fetch Settlements (for Online Revenue)
+        const today = new Date();
+        const settlementBody = params && (params.year || params.startDate) ? params : { year: today.getFullYear(), month: today.getMonth() + 1 };
+
+        const { data: settlementResponse } = await supabase.functions.invoke('fetch-settlements', {
+            body: settlementBody
+        });
+
+        const settlements = settlementResponse?.settlements || [];
+
+        // 3. Normalize Data for Reports
+        const revenueItems = [
+            ...(bookings?.filter((b: any) => {
+                const payStatus = (b.payment_status || '').toLowerCase();
+                const status = (b.status || '').toLowerCase();
+                return payStatus === 'paid' || payStatus === 'completed' || status === 'confirmed' || status === 'completed';
+            }).map((b: any) => ({
+                date: b.created_at,
+                amount: Number(b.total_payable) || Number(b.total_fare) || 0,
+                type: b.payment_mode === 'CASH' ? 'Cash Booking' : 'Online Booking'
+            })) || []),
+            ...settlements.map((s: any) => ({
+                date: s.created_at || s.recon_date || new Date().toISOString(),
+                amount: (Number(s.credit) || 0) / 100,
+                type: 'Settlement'
+            }))
+        ];
+
+        const bookingVolume = bookings || [];
+
+        return {
+            revenueItems,
+            bookingVolume
+        };
+    },
+
     getTransactions: async () => {
         const { data, error } = await supabase
             .from('transactions')
@@ -441,9 +543,18 @@ export const adminAPI = {
         if (error) throw new Error(error.message);
 
         return data.map((t: any) => ({
-            ...t,
+            id: t.transaction_id || t.id,
+            bookingId: t.booking_id || t.bookings?.booking_id || 'N/A',
             customerName: t.customer_name || t.users?.name || 'Guest User',
-            bookingId: t.booking_id || t.bookings?.booking_id
+            amount: parseFloat(t.amount) || 0,
+            status: t.status === 'paid' ? 'Paid' : t.status === 'pending' ? 'Pending' : 'Failed',
+            date: t.created_at || t.updated_at || new Date().toISOString(),
+            razorpay_order_id: t.razorpay_order_id || null,
+            razorpay_payment_id: t.razorpay_payment_id || null,
+            razorpay_signature: t.razorpay_signature || null,
+            payment_method: t.payment_method || 'razorpay',
+            created_at: t.created_at || null,
+            updated_at: t.updated_at || null,
         }));
     },
 
@@ -773,6 +884,34 @@ export const adminAPI = {
     resetUserPassword: async (id: string, password: string) => {
         // Also restricted
         return { success: false, error: 'Not implemented client-side' };
+    },
+
+    // Settlements (using Supabase Edge Function)
+    getSettlements: async (params: { year?: number; month?: number; day?: number; startDate?: string; endDate?: string; page?: number; limit?: number }) => {
+        const { data, error } = await supabase.functions.invoke('fetch-settlements', {
+            body: params
+        });
+
+        if (error) {
+            console.error('Settlements fetch error:', error);
+            throw new Error(error.message || 'Failed to fetch settlements');
+        }
+
+        return data;
+    },
+
+    // Razorpay Transactions (using Supabase Edge Function)
+    getRazorpayTransactions: async (params: { year?: number; month?: number; day?: number; startDate?: string; endDate?: string }) => {
+        const { data, error } = await supabase.functions.invoke('fetch-transactions', {
+            body: params
+        });
+
+        if (error) {
+            console.error('Transaction fetch error:', error);
+            throw new Error(error.message || 'Failed to fetch Razorpay transactions');
+        }
+
+        return data;
     },
 };
 
