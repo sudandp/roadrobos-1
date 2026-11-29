@@ -1,4 +1,4 @@
-import React, { useState, useCallback, lazy, Suspense, useEffect } from 'react';
+import React, { useState, useCallback, useMemo, lazy, Suspense, useEffect } from 'react';
 import { supabase } from './src/supabaseClient';
 import Header from './components/Header';
 import Hero from './components/Hero';
@@ -13,6 +13,7 @@ import WelcomeModal from './components/WelcomeModal';
 import ErrorBoundary from './components/ErrorBoundary';
 
 import { type Bike, type BikeUnit, type SearchParams, type BookingDetails, type AdminUser, type Offer, type Review, type Enquiry, type Transaction, type Employee, type SiteContent, type Application, type PickupLocation } from './types';
+import { getDeposit } from './src/utils/pricing';
 import { initialSiteContent, jobOpenings, initialAdminUsers, offersData, bikes as constantsBikes, pickupLocations as constantsLocations } from './constants';
 import api from './src/api';
 import { type View, getViewFromPath, VIEW_TO_PATH, VIEW_TITLES } from './src/routes';
@@ -61,6 +62,11 @@ const App: React.FC = () => {
   const [bikes, setBikes] = useState<Bike[]>(constantsBikes);
   const [bikeUnits, setBikeUnits] = useState<BikeUnit[]>([]);
   const [locations, setLocations] = useState<PickupLocation[]>(constantsLocations);
+  // Hubs currently in service (shown in the footer); memoised so the memoised Footer doesn't re-render
+  const liveHubNames = useMemo(
+    () => locations.filter(l => l.status === 'Live' || l.status === 'active').map(l => l.name),
+    [locations]
+  );
   const [offers, setOffers] = useState<Offer[]>(offersData);
   const [enquiries, setEnquiries] = useState<Enquiry[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -85,19 +91,15 @@ const App: React.FC = () => {
       try {
         const [
           fetchedBikes,
-          fetchedUnits,
           fetchedLocations,
           fetchedOffers,
           fetchedReviews,
-          fetchedEmployees,
           fetchedSiteContent
         ] = await Promise.all([
           api.bike.getAll(),
-          api.admin.getBikeUnits(),
           api.admin.getLocations(),
           api.admin.getOffers(),
           api.admin.getReviews(),
-          api.admin.getEmployees(),
           api.admin.getSiteContent()
         ]);
 
@@ -113,9 +115,6 @@ const App: React.FC = () => {
           });
           setBikes(sanitizedBikes);
         }
-        if (fetchedUnits) {
-          setBikeUnits(fetchedUnits);
-        }
         if (fetchedLocations && fetchedLocations.length > 0) {
           setLocations(fetchedLocations);
         }
@@ -127,7 +126,6 @@ const App: React.FC = () => {
           });
         }
         if (fetchedReviews) setReviews(fetchedReviews);
-        if (fetchedEmployees) setEmployees(fetchedEmployees);
         if (fetchedSiteContent && Object.keys(fetchedSiteContent).length > 0) {
           setSiteContent(fetchedSiteContent);
         }
@@ -137,6 +135,34 @@ const App: React.FC = () => {
     };
 
     fetchPublicData();
+
+    const locationsChannel = supabase
+      .channel('public-pickup-locations')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'pickup_locations' }, async () => {
+        try {
+          const updatedLocations = await api.admin.getLocations();
+          if (updatedLocations && updatedLocations.length > 0) {
+            setLocations(updatedLocations);
+          }
+        } catch (err) {
+          console.error('Failed to sync pickup locations', err);
+        }
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'bikes' }, async () => {
+        try {
+          const updatedBikes = await api.bike.getAll();
+          if (updatedBikes && updatedBikes.length > 0) {
+            setBikes(updatedBikes);
+          }
+        } catch (err) {
+          console.error('Failed to sync bikes', err);
+        }
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(locationsChannel);
+    };
   }, []);
 
   // Fetch Admin Data on Login
@@ -149,19 +175,25 @@ const App: React.FC = () => {
             fetchedAdminUsers,
             fetchedApplications,
             fetchedTransactions,
-            fetchedParts
+            fetchedParts,
+            fetchedUnits,
+            fetchedEmployees
           ] = await Promise.all([
             api.admin.getEnquiries(),
             api.admin.getAdminUsers(),
             api.admin.getApplications(),
             api.admin.getTransactions(),
-            api.admin.getPartsInventory()
+            api.admin.getPartsInventory(),
+            api.admin.getBikeUnits(),
+            api.admin.getEmployees()
           ]);
 
           setEnquiries(fetchedEnquiries);
           setAdminUsers(fetchedAdminUsers);
           setApplications(fetchedApplications);
           setTransactions(fetchedTransactions);
+          setBikeUnits(fetchedUnits);
+          setEmployees(fetchedEmployees);
         } catch (error) {
           console.error("Failed to fetch admin data", error);
         }
@@ -296,8 +328,8 @@ const App: React.FC = () => {
       paymentMode: 'ONLINE',
       baseFare: bike.price.day,
       platformFee: 0,
-      totalFare: bike.price.day + bike.deposit,
-      totalPayable: bike.price.day + bike.deposit,
+      totalFare: bike.price.day + getDeposit(bike),
+      totalPayable: bike.price.day + getDeposit(bike),
       paymentStatus: 'PENDING',
     };
     setBookingDetails(bookingInfo);
@@ -380,7 +412,7 @@ const App: React.FC = () => {
       case 'fleet': return <FleetPage bikes={bikes} onSelectBike={handleSelectBike} />;
       case 'confirmation': return confirmedBooking ? <ConfirmationPage bookingDetails={confirmedBooking} onBookAnother={handleGoHome} onReviewSubmit={handleReviewSubmit} /> : null;
       case 'booking': return bookingDetails ? <BookingPage bookingDetails={bookingDetails} onConfirmBooking={handlePaymentSuccess} onBack={() => setView('bikeDetail')} offers={offers} usedCoupons={usedCoupons} /> : null;
-      case 'bikeDetail': return selectedBike ? <BikeDetailPage bike={selectedBike} allBikes={bikes} searchParams={searchParams} onBack={handleBackToSearch} onBookNow={handleBookNow} onSelectBike={handleSelectBike} /> : null;
+      case 'bikeDetail': return selectedBike ? <BikeDetailPage bike={selectedBike} allBikes={bikes} searchParams={searchParams} pickupLocations={locations} onBack={handleBackToSearch} onBookNow={handleBookNow} onSelectBike={handleSelectBike} /> : null;
       case 'searchResults': return searchParams ? <SearchResultsPage searchParams={searchParams} bikes={bikes} onSelectBike={handleSelectBike} /> : null;
       case 'home':
       default:
@@ -544,6 +576,7 @@ const App: React.FC = () => {
           onGoToManagerLogin={handleGoToManagerLogin}
           contactEmail={siteContent.contact.email}
           contactPhone={siteContent.contact.phone}
+          pickupHubs={liveHubNames}
         />
 
         <WelcomeModal

@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { type Bike } from '../types';
+import { getDeposit, getWeekendRate, getPlanRateWithSurge, WEEKEND_SURGE_RATE } from '../src/utils/pricing';
 import { InformationCircleIcon, ChevronDownIcon, CashIcon, GaugeIcon, TrendingUpIcon } from './icons/Icons';
 import BikeCard from './BikeCard';
 
@@ -66,6 +67,9 @@ const PricingSection: React.FC<PricingSectionProps> = ({ city, onSelectBike, bik
 
         return { price, priceUnit, kmLimit, kmUnit };
     };
+
+    // Hourly/daily show the Sat–Sun rate; longer plans show the price including their weekend days' surge
+    const isShortTermTariff = activeTariff === 'Hourly' || activeTariff === 'Daily';
 
     const pricingFaqs = [
         { q: 'What happens if I exceed the kilometre limit?', a: 'An excess charge per kilometer, as mentioned in the tariff table, will be applicable for every extra kilometer you ride.' },
@@ -181,10 +185,19 @@ const PricingSection: React.FC<PricingSectionProps> = ({ city, onSelectBike, bik
                                                 </div>
                                             </div>
                                         </td>
-                                        <td className="p-4 text-center font-semibold text-primary">{isComingSoon ? 'N/A' : `₹${price}`}<span className="font-normal text-gray-500 text-xs">{priceUnit}</span></td>
+                                        <td className="p-4 text-center font-semibold text-primary">
+                                            {isComingSoon ? 'N/A' : `₹${price}`}<span className="font-normal text-gray-500 text-xs">{priceUnit}</span>
+                                            {!isComingSoon && (
+                                                <div className="mt-1 text-[11px] font-semibold text-amber-600">
+                                                    {isShortTermTariff
+                                                        ? <>Sat–Sun: ₹{getWeekendRate(price)}<span className="font-normal">{priceUnit}</span></>
+                                                        : <>With weekend surge: ₹{getPlanRateWithSurge(price)}<span className="font-normal">{priceUnit}</span></>}
+                                                </div>
+                                            )}
+                                        </td>
                                         <td className="p-4 text-center">{isComingSoon ? 'N/A' : <>{kmLimit}<span className="text-xs">{kmUnit}</span></>}</td>
 
-                                        <td className="p-4 text-center">{isComingSoon ? 'N/A' : `₹${bike.deposit}`}</td>
+                                        <td className="p-4 text-center">{isComingSoon ? 'N/A' : `₹${getDeposit(bike)}`}</td>
                                         <td className="p-4">
                                             <button
                                                 onClick={() => onSelectBike(bike)}
@@ -213,6 +226,7 @@ const PricingSection: React.FC<PricingSectionProps> = ({ city, onSelectBike, bik
                     <h3 className="text-lg font-heading font-extrabold uppercase tracking-widest text-primary mb-4">Important Notes</h3>
                     <ul className="space-y-3 text-gray-600 text-sm list-disc list-inside">
                         <li><span className="font-semibold">Deposit:</span> All rentals require a deposit which will be returned after vehicle inspection.</li>
+                        <li><span className="font-semibold">Weekend Surge:</span> All rates are +{Math.round(WEEKEND_SURGE_RATE * 100)}% for rental time on Saturday and Sunday. Weekly, monthly, quarterly and yearly plans include the surge for the weekend days they cover.</li>
                         <li><span className="font-semibold">Fuel:</span> Fuel costs are not included. Please return the bike with the same fuel level to avoid charges.</li>
                         <li><span className="font-semibold">Late Returns:</span> Extra charges will be applicable if the bike is returned after the scheduled drop-off time.</li>
 

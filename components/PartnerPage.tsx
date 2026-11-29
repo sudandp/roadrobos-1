@@ -1,7 +1,7 @@
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { type PartnerApplication, type CaseStudy, type PartnerFAQ } from '../types';
 import { cities, caseStudies, partnerFaqs } from '../constants';
-import { ArrowRightIcon, ChevronDownIcon, CheckCircleIcon, CpuChipIcon, CurrencyDollarIcon, PresentationChartLineIcon, DocumentDownloadIcon, ArrowUpIcon } from './icons/Icons';
+import { ArrowRightIcon, ChevronDownIcon, CheckCircleIcon, CpuChipIcon, DocumentDownloadIcon, TrendingUpIcon, SupportIcon } from './icons/Icons';
 import Card from './Card';
 
 // --- Analytics Stub ---
@@ -285,8 +285,8 @@ const PartnerPage: React.FC = () => {
                     </div>
                 </div>
 
-                {/* Corner Toggle Pill */}
-                <div className="absolute bottom-4 right-4 z-20">
+                {/* Corner Toggle Pill — top-right so it never collides with the value cards overlapping the hero's bottom */}
+                <div className="absolute top-4 right-4 z-20">
                     <button
                         onClick={() => {
                             setUserInteracted(true);
@@ -302,17 +302,46 @@ const PartnerPage: React.FC = () => {
             <main className="py-16 md:py-24 bg-accent">
                 <div className="container mx-auto px-4 sm:px-6 lg:px-8">
                     {/* Value Props */}
-                    <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 -mt-32 relative z-20">
+                    <section aria-label="Why partner with RoAd RoBo's" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 lg:gap-6 -mt-28 relative z-20">
                         {[
-                            { icon: <ArrowUpIcon className="h-8 w-8 text-primary" />, title: 'Reliable Demand' },
-                            { icon: <CpuChipIcon className="h-8 w-8 text-primary" />, title: 'Integrated Tech' },
-                            { icon: <CurrencyDollarIcon className="h-8 w-8 text-primary" />, title: 'Fast Payouts' },
-                            { icon: <PresentationChartLineIcon className="h-8 w-8 text-primary" />, title: 'Operations Support' }
+                            {
+                                icon: <TrendingUpIcon className="h-6 w-6" />,
+                                title: 'Reliable Demand',
+                                stat: 'Steady booking flow',
+                                desc: 'Your bikes go live on our booking platform and get a steady stream of riders across Bangalore.',
+                            },
+                            {
+                                icon: <CpuChipIcon className="h-6 w-6" />,
+                                title: 'Integrated Tech',
+                                stat: 'IoT + partner app',
+                                desc: 'Track every bike, booking and rupee in real time with telematics and fleet analytics.',
+                            },
+                            {
+                                icon: <span className="text-xl font-black leading-none" aria-hidden="true">₹</span>,
+                                title: 'Fast Payouts',
+                                stat: '85% revenue share',
+                                desc: 'Earnings settled to your bank account on a weekly or bi-weekly schedule — no chasing.',
+                            },
+                            {
+                                icon: <SupportIcon className="h-6 w-6" />,
+                                title: 'Operations Support',
+                                stat: 'Dedicated partner team',
+                                desc: 'Onboarding, training and day-to-day help so your hub runs smoothly from the start.',
+                            },
                         ].map(prop => (
-                            <div key={prop.title} className="bg-white p-6 rounded-xl shadow-md text-center">
-                                <div className="flex justify-center items-center h-16 w-16 mx-auto bg-primary/10 rounded-full">{prop.icon}</div>
-                                <h3 className="text-lg font-heading font-extrabold uppercase tracking-widest mt-4">{prop.title}</h3>
-                            </div>
+                            <article
+                                key={prop.title}
+                                className="group relative bg-white p-6 rounded-2xl border border-slate-100 shadow-[0_10px_30px_-12px_rgba(4,36,28,0.18)] hover:shadow-[0_20px_40px_-12px_rgba(4,36,28,0.28)] hover:-translate-y-1 hover:border-emerald-200 transition-all duration-300 overflow-hidden"
+                            >
+                                {/* Accent bar that grows on hover */}
+                                <span className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-primary to-emerald-400 scale-x-0 group-hover:scale-x-100 origin-left transition-transform duration-300" aria-hidden="true" />
+                                <div className="flex items-center justify-center h-12 w-12 rounded-xl bg-emerald-50 text-primary ring-1 ring-emerald-100 group-hover:bg-primary group-hover:text-white group-hover:ring-primary transition-colors duration-300">
+                                    {prop.icon}
+                                </div>
+                                <h3 className="mt-5 text-lg font-bold text-slate-900 tracking-tight">{prop.title}</h3>
+                                <p className="mt-1 text-sm font-bold text-emerald-600">{prop.stat}</p>
+                                <p className="mt-2.5 text-sm text-slate-600 leading-relaxed">{prop.desc}</p>
+                            </article>
                         ))}
                     </section>
 

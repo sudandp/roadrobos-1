@@ -225,9 +225,13 @@ const Header: React.FC<HeaderProps> = ({
                                     onClick={(e) => handleNavLinkClick(e, onGoHome)} 
                                     className="flex items-center gap-3 group"
                                 >
-                                    <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary via-[#084C3E] to-primary-light flex items-center justify-center shadow-md shadow-primary/20 group-hover:scale-105 transition-transform duration-200">
-                                        <span className="text-white font-extrabold text-base tracking-tight">RR</span>
-                                    </div>
+                                    <img
+                                        src="/logo-mark.png"
+                                        alt="RoAd RoBo's logo"
+                                        width={48}
+                                        height={48}
+                                        className="w-12 h-12 object-contain shrink-0 group-hover:scale-105 transition-transform duration-200"
+                                    />
                                     <div className="text-left">
                                         <span className={`text-xl font-extrabold tracking-tight block leading-none ${isTransparent ? 'text-white' : 'text-[#2A3547]'}`}>
                                             RoAd <span className={isTransparent ? 'text-emerald-400' : 'text-primary'}>RoBo's</span>

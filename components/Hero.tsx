@@ -4,6 +4,9 @@ import { type SearchParams, type PickupLocation } from '../types';
 import Card from './Card';
 import DateTimePicker from './DateTimePicker';
 
+// Shortest bookable rental (drop-off must be at least this long after pickup)
+const MIN_RENTAL_MS = 60 * 60 * 1000;
+
 interface HeroProps {
   onSearch: (params: Omit<SearchParams, 'city'>) => void;
   city: string;
@@ -73,8 +76,12 @@ const Hero: React.FC<HeroProps> = ({
       setError('Please select both pickup and drop-off dates and times.');
       return;
     }
-    if (dropoffDateTime <= pickupDateTime) {
-      setError('Drop-off schedule must be after pickup time.');
+    if (pickupDateTime.getTime() < Date.now() - 60 * 1000) {
+      setError('Pickup time has already passed. Please choose a later time.');
+      return;
+    }
+    if (dropoffDateTime.getTime() < pickupDateTime.getTime() + MIN_RENTAL_MS) {
+      setError('Drop-off must be at least 1 hour after pickup.');
       return;
     }
     setError('');
@@ -94,12 +101,14 @@ const Hero: React.FC<HeroProps> = ({
   const handleDateTimeChange = (date: Date) => {
     if (activePicker === 'pickup') {
       setPickupDateTime(date);
-      if (dropoffDateTime && date >= dropoffDateTime) {
+      // Clear a drop-off that is no longer at least 1 hour after the new pickup
+      if (dropoffDateTime && dropoffDateTime.getTime() < date.getTime() + MIN_RENTAL_MS) {
         setDropoffDateTime(null);
       }
     } else {
       setDropoffDateTime(date);
     }
+    setError('');
     setActivePicker(null);
   };
 
@@ -187,7 +196,7 @@ const Hero: React.FC<HeroProps> = ({
                             className="absolute z-30 mt-1.5 w-full bg-white border border-[#EAEFF4] rounded-2xl shadow-xl max-h-60 overflow-auto p-1.5 space-y-1"
                             role="listbox"
                           >
-                            {pickupLocations.map(point => (
+                            {pickupLocations.filter(p => p.status === 'Live' || p.status === 'active').map(point => (
                               <li
                                 key={point.name}
                                 onClick={() => {
@@ -280,7 +289,9 @@ const Hero: React.FC<HeroProps> = ({
           onClose={() => setActivePicker(null)}
           onChange={handleDateTimeChange}
           value={activePicker === 'pickup' ? pickupDateTime : dropoffDateTime}
-          minDate={activePicker === 'dropoff' ? pickupDateTime : new Date()}
+          minDate={activePicker === 'dropoff' && pickupDateTime
+            ? new Date(pickupDateTime.getTime() + MIN_RENTAL_MS)
+            : new Date()}
           title={`Select ${activePicker === 'pickup' ? 'Pickup' : 'Drop-off'} Date & Time`}
         />
       )}

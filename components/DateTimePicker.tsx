@@ -10,14 +10,31 @@ interface DateTimePickerProps {
     title: string;
 }
 
-const DateTimePicker: React.FC<DateTimePickerProps> = ({ isOpen, onClose, onChange, value, minDate, title }) => {
-    const initialDate = value || new Date();
-    if (minDate && initialDate < minDate) {
-        initialDate.setTime(minDate.getTime());
-    }
+const SLOT_MINUTES = 15;
+const MINUTE_OPTIONS = [0, 15, 30, 45];
 
-    const [viewingMonth, setViewingMonth] = useState(new Date(initialDate.getFullYear(), initialDate.getMonth(), 1));
-    const [selectedDate, setSelectedDate] = useState(initialDate);
+// Round up to the next 15-minute slot (seconds/ms cleared). Never mutates the input.
+const ceilToSlot = (d: Date): Date => {
+    const r = new Date(d);
+    r.setSeconds(0, 0);
+    const rem = r.getMinutes() % SLOT_MINUTES;
+    if (rem !== 0 || d.getSeconds() > 0 || d.getMilliseconds() > 0) {
+        r.setMinutes(r.getMinutes() + (rem === 0 ? SLOT_MINUTES : SLOT_MINUTES - rem));
+    }
+    return r;
+};
+
+const isSameDay = (a: Date, b: Date) =>
+    a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+
+const DateTimePicker: React.FC<DateTimePickerProps> = ({ isOpen, onClose, onChange, value, minDate, title }) => {
+    // Earliest selectable instant, aligned to a 15-minute slot
+    const effectiveMin = useMemo(() => (minDate ? ceilToSlot(minDate) : null), [minDate]);
+
+    const clampToMin = (d: Date): Date => (effectiveMin && d < effectiveMin ? new Date(effectiveMin) : d);
+
+    const [selectedDate, setSelectedDate] = useState<Date>(() => clampToMin(ceilToSlot(value || new Date())));
+    const [viewingMonth, setViewingMonth] = useState(() => new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1));
 
     useEffect(() => {
       const handleEscape = (e: KeyboardEvent) => {
@@ -48,7 +65,11 @@ const DateTimePicker: React.FC<DateTimePickerProps> = ({ isOpen, onClose, onChan
         return grid;
     }, [startDayOfMonth, daysInMonth]);
 
+    const isPrevMonthDisabled = !!effectiveMin &&
+        viewingMonth <= new Date(effectiveMin.getFullYear(), effectiveMin.getMonth(), 1);
+
     const handlePrevMonth = () => {
+        if (isPrevMonthDisabled) return;
         setViewingMonth(new Date(viewingMonth.getFullYear(), viewingMonth.getMonth() - 1, 1));
     };
 
@@ -57,33 +78,40 @@ const DateTimePicker: React.FC<DateTimePickerProps> = ({ isOpen, onClose, onChan
     };
 
     const handleDayClick = (day: number) => {
-        const newDate = new Date(selectedDate);
-        newDate.setFullYear(viewingMonth.getFullYear());
-        newDate.setMonth(viewingMonth.getMonth());
-        newDate.setDate(day);
-        setSelectedDate(newDate);
+        // Build the date in one step (setMonth then setDate can overflow, e.g. 31st → next month)
+        const newDate = new Date(
+            viewingMonth.getFullYear(), viewingMonth.getMonth(), day,
+            selectedDate.getHours(), selectedDate.getMinutes(), 0, 0
+        );
+        // If the kept time is already past on that day, move to the earliest valid slot
+        setSelectedDate(clampToMin(newDate));
     };
 
     const handleTimeChange = (type: 'hour' | 'minute', val: number) => {
         const newDate = new Date(selectedDate);
         if (type === 'hour') newDate.setHours(val);
         if (type === 'minute') newDate.setMinutes(val);
-        setSelectedDate(newDate);
+        newDate.setSeconds(0, 0);
+        setSelectedDate(clampToMin(newDate));
     };
 
     const handleDone = () => {
-        onChange(selectedDate);
+        // Re-check against "now"-based minimum in case the picker stayed open past a slot
+        onChange(clampToMin(selectedDate));
     };
-    
+
     const isDayDisabled = (day: number) => {
-        if (!minDate) return false;
+        if (!effectiveMin) return false;
         const checkDate = new Date(viewingMonth.getFullYear(), viewingMonth.getMonth(), day);
-        // Compare dates only, ignoring time
-        const minDateWithoutTime = new Date(minDate);
-        minDateWithoutTime.setHours(0,0,0,0);
-        
-        return checkDate < minDateWithoutTime;
-    }
+        const minDay = new Date(effectiveMin.getFullYear(), effectiveMin.getMonth(), effectiveMin.getDate());
+        return checkDate < minDay;
+    };
+
+    // On the minimum day, hours/minutes before the minimum time can't be picked
+    const onMinDay = !!effectiveMin && isSameDay(selectedDate, effectiveMin);
+    const isHourDisabled = (h: number) => onMinDay && h < effectiveMin!.getHours();
+    const isMinuteDisabled = (m: number) =>
+        onMinDay && selectedDate.getHours() === effectiveMin!.getHours() && m < effectiveMin!.getMinutes();
 
     if (!isOpen) return null;
 
@@ -101,7 +129,7 @@ const DateTimePicker: React.FC<DateTimePickerProps> = ({ isOpen, onClose, onChan
                     {/* Calendar */}
                     <div>
                         <div className="flex justify-between items-center mb-2">
-                            <button onClick={handlePrevMonth} aria-label="Previous month"><ChevronLeftIcon className="w-6 h-6 text-primary" /></button>
+                            <button onClick={handlePrevMonth} disabled={isPrevMonthDisabled} aria-label="Previous month" className="disabled:opacity-30 disabled:cursor-not-allowed"><ChevronLeftIcon className="w-6 h-6 text-primary" /></button>
                             <span className="font-semibold text-primary">{monthName} {year}</span>
                             <button onClick={handleNextMonth} aria-label="Next month"><ChevronRightIcon className="w-6 h-6 text-primary" /></button>
                         </div>
@@ -145,7 +173,7 @@ const DateTimePicker: React.FC<DateTimePickerProps> = ({ isOpen, onClose, onChan
                                     className="bg-gray-700 text-white border-0 rounded-lg p-3 pr-10 appearance-none focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-gray-800 focus:ring-white cursor-pointer"
                                     aria-label="Hour"
                                 >
-                                    {[...Array(24).keys()].map(h => <option key={h} value={h} className="bg-gray-700 text-white">{h.toString().padStart(2, '0')}</option>)}
+                                    {[...Array(24).keys()].map(h => <option key={h} value={h} disabled={isHourDisabled(h)} className="bg-gray-700 text-white disabled:text-gray-500">{h.toString().padStart(2, '0')}</option>)}
                                 </select>
                                 <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-white">
                                     <ChevronDownIcon className="w-5 h-5" />
@@ -154,12 +182,12 @@ const DateTimePicker: React.FC<DateTimePickerProps> = ({ isOpen, onClose, onChan
                             <span className="text-2xl font-bold text-gray-700">:</span>
                             <div className="relative">
                                 <select
-                                    value={selectedDate.getMinutes() - (selectedDate.getMinutes() % 15)}
+                                    value={selectedDate.getMinutes()}
                                     onChange={(e) => handleTimeChange('minute', parseInt(e.target.value))}
                                     className="bg-gray-700 text-white border-0 rounded-lg p-3 pr-10 appearance-none focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-gray-800 focus:ring-white cursor-pointer"
                                     aria-label="Minute"
                                 >
-                                    {[0, 15, 30, 45].map(m => <option key={m} value={m} className="bg-gray-700 text-white">{m.toString().padStart(2, '0')}</option>)}
+                                    {MINUTE_OPTIONS.map(m => <option key={m} value={m} disabled={isMinuteDisabled(m)} className="bg-gray-700 text-white disabled:text-gray-500">{m.toString().padStart(2, '0')}</option>)}
                                 </select>
                                 <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-white">
                                     <ChevronDownIcon className="w-5 h-5" />

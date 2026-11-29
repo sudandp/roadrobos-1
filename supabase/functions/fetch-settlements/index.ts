@@ -186,9 +186,9 @@ serve(async (req) => {
         );
 
     } catch (error) {
-        console.error('[SETTLEMENTS] Error:', error);
+        console.error('[SETTLEMENTS] Error:', error instanceof Error ? error.name : 'unknown');
         return new Response(
-            JSON.stringify({ error: 'Internal server error', details: error.message }),
+            JSON.stringify({ error: 'Internal server error' }),
             { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
     }

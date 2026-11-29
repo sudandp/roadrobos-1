@@ -1,20 +1,25 @@
-import React, { useState, useMemo } from 'react';
-import { type Bike, type SearchParams } from '../types';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
+import { Info, X } from 'lucide-react';
+import { type Bike, type SearchParams, type PickupLocation } from '../types';
+import { pickupLocations as defaultPickupLocations } from '../constants';
 import BikeCard from './BikeCard';
-import { ChevronLeftIcon, ChevronRightIcon, ShieldCheckIcon, SupportIcon, CogIcon } from './icons/Icons';
+import { ChevronLeftIcon, ChevronRightIcon } from './icons/Icons';
 import Card from './Card';
-import { calculateFare } from '../src/utils/pricing';
+import BikeDetailsContent from './BikeDetailsContent';
+import { calculateFare, getDeposit } from '../src/utils/pricing';
 
 interface BikeDetailPageProps {
     bike: Bike;
     allBikes: Bike[];
     searchParams: SearchParams | null;
+    pickupLocations?: PickupLocation[];
     onBack: () => void;
     onBookNow: (bike: Bike, searchParams: SearchParams, addons: { helmet: boolean; insurance: boolean; }, totalFare: number) => void;
     onSelectBike: (bike: Bike) => void;
 }
 
-const ImageCarousel: React.FC<{ images: string[], bikeName: string }> = ({ images, bikeName }) => {
+const ImageCarousel: React.FC<{ images: string[], bikeName: string, onShowInfo: () => void }> = ({ images, bikeName, onShowInfo }) => {
     const [currentIndex, setCurrentIndex] = useState(0);
 
     const prevSlide = () => setCurrentIndex(i => (i === 0 ? images.length - 1 : i - 1));
@@ -27,6 +32,15 @@ const ImageCarousel: React.FC<{ images: string[], bikeName: string }> = ({ image
                 alt={`${bikeName} view ${currentIndex + 1}`} 
                 className="w-full h-full object-contain transition-all duration-300 group-hover:scale-105" 
             />
+            <button
+                type="button"
+                onClick={onShowInfo}
+                aria-label={`View ${bikeName} specifications and rates`}
+                title="View specifications and rates"
+                className="absolute top-3 right-3 sm:top-5 sm:right-5 z-10 flex h-11 w-11 items-center justify-center rounded-full border border-[#EAEFF4] bg-white/95 text-primary shadow-md transition-colors hover:bg-primary hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+            >
+                <Info className="h-5 w-5" aria-hidden="true" />
+            </button>
             
             {images.length > 1 && (
                 <>
@@ -60,18 +74,89 @@ const ImageCarousel: React.FC<{ images: string[], bikeName: string }> = ({ image
     );
 };
 
-const BookingWidget: React.FC<{ bike: Bike, searchParams: SearchParams | null, onBookNow: BikeDetailPageProps['onBookNow'] }> = ({ bike, searchParams, onBookNow }) => {
+const BikeInfoDialog: React.FC<{ bike: Bike; onClose: () => void }> = ({ bike, onClose }) => {
+    const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+    useEffect(() => {
+        const previousFocus = document.activeElement as HTMLElement | null;
+        const previousOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        closeButtonRef.current?.focus();
+
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                onClose();
+            } else if (event.key === 'Tab') {
+                // The close button is the only control inside this dialog.
+                event.preventDefault();
+                closeButtonRef.current?.focus();
+            }
+        };
+        document.addEventListener('keydown', handleKeyDown);
+        return () => {
+            document.removeEventListener('keydown', handleKeyDown);
+            document.body.style.overflow = previousOverflow;
+            previousFocus?.focus();
+        };
+    }, [onClose]);
+
+    return createPortal(
+        <div
+            className="fixed inset-0 z-[1000] flex items-center justify-center bg-[#172536]/65 p-3 sm:p-6"
+            onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+        >
+            <div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="bike-info-title"
+                className="w-full max-w-4xl max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto rounded-2xl sm:rounded-3xl bg-[#F4F7FB] shadow-2xl"
+            >
+                <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-[#EAEFF4] bg-white px-5 py-4 sm:px-7 sm:py-5">
+                    <div className="min-w-0">
+                        <p className="text-xs font-bold uppercase tracking-wider text-primary">Bike details</p>
+                        <h2 id="bike-info-title" className="text-lg sm:text-2xl font-extrabold text-[#2A3547]">{bike.name}</h2>
+                        <p className="text-xs sm:text-sm text-[#7C8FAC]">Specifications, rates and included support</p>
+                    </div>
+                    <button
+                        ref={closeButtonRef}
+                        type="button"
+                        onClick={onClose}
+                        aria-label="Close bike details"
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#F4F7FB] text-[#2A3547] hover:bg-[#EAEFF4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                        <X className="h-5 w-5" aria-hidden="true" />
+                    </button>
+                </div>
+                <div className="p-4 sm:p-7">
+                    <BikeDetailsContent bike={bike} />
+                </div>
+            </div>
+        </div>,
+        document.body
+    );
+};
+
+const BookingWidget: React.FC<{ bike: Bike, searchParams: SearchParams | null, pickupLocations: PickupLocation[], onBookNow: BikeDetailPageProps['onBookNow'] }> = ({ bike, searchParams, pickupLocations, onBookNow }) => {
 
     const getDefaultSearchParams = (): SearchParams => {
+        // Local date (toISOString is UTC and gives the wrong day before 05:30 IST)
+        const toLocalDate = (d: Date) =>
+            `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        // Default pickup = next 15-minute slot from now
         const now = new Date();
-        const pickupDate = now.toISOString().split('T')[0];
+        now.setSeconds(0, 0);
+        now.setMinutes(Math.ceil((now.getMinutes() + 1) / 15) * 15);
+        const pickupDate = toLocalDate(now);
         const pickupTime = now.toTimeString().substring(0, 5);
         now.setDate(now.getDate() + 1);
-        const dropDate = now.toISOString().split('T')[0];
+        const dropDate = toLocalDate(now);
         const dropTime = pickupTime;
 
         return {
-            pickupLocation: searchParams?.pickupLocation || 'Central Bangalore',
+            pickupLocation: searchParams?.pickupLocation
+                || pickupLocations.find(l => l.status === 'Live' || l.status === 'active')?.name
+                || 'Central Bangalore',
             pickupDate: searchParams?.pickupDate || pickupDate,
             pickupTime: searchParams?.pickupTime || pickupTime,
             dropDate: searchParams?.dropDate || dropDate,
@@ -80,8 +165,58 @@ const BookingWidget: React.FC<{ bike: Bike, searchParams: SearchParams | null, o
         };
     };
 
-    const [currentSearchParams] = useState<SearchParams>(getDefaultSearchParams());
+    const [currentSearchParams, setCurrentSearchParams] = useState<SearchParams>(getDefaultSearchParams());
     const [addons, setAddons] = useState({ helmet: false, insurance: false });
+    const [isLocating, setIsLocating] = useState(false);
+    const [locationError, setLocationError] = useState('');
+
+    // Only hubs where service is currently available
+    const locationOptions = useMemo(
+        () => pickupLocations.filter(l => l.status === 'Live' || l.status === 'active').map(l => l.name),
+        [pickupLocations]
+    );
+
+    const setPickupLocation = (pickupLocation: string) => {
+        setLocationError('');
+        setCurrentSearchParams(p => ({ ...p, pickupLocation }));
+    };
+
+    const useCurrentLocation = () => {
+        if (!navigator.geolocation) {
+            setLocationError('Location is not supported by this browser.');
+            return;
+        }
+        setIsLocating(true);
+        setLocationError('');
+        navigator.geolocation.getCurrentPosition(
+            async ({ coords }) => {
+                const { latitude, longitude } = coords;
+                let label = `Current Location (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
+                try {
+                    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}&zoom=16`);
+                    if (res.ok) {
+                        const data = await res.json();
+                        const a = data.address || {};
+                        const area = a.suburb || a.neighbourhood || a.city_district || a.road;
+                        const city = a.city || a.town || a.village || a.state_district;
+                        const place = [area, city].filter(Boolean).join(', ');
+                        if (place) label = `Current Location – ${place}`;
+                    }
+                } catch {
+                    // keep coordinate label if reverse geocoding fails
+                }
+                setPickupLocation(label);
+                setIsLocating(false);
+            },
+            (err) => {
+                setIsLocating(false);
+                setLocationError(err.code === err.PERMISSION_DENIED
+                    ? 'Location permission denied. Please choose a hub from the list.'
+                    : 'Could not fetch your location. Please choose a hub from the list.');
+            },
+            { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+        );
+    };
 
     const totalFare = useMemo(() => {
         const result = calculateFare({
@@ -96,7 +231,10 @@ const BookingWidget: React.FC<{ bike: Bike, searchParams: SearchParams | null, o
         return result.totalPayable || result.baseFare;
     }, [bike, currentSearchParams, addons]);
 
-    const isBookable = bike.availability !== 'Unavailable' && bike.availability !== 'Coming Soon' && bike.type === 'Electric';
+    const isBooked = bike.availability === 'Booked' || ((bike.totalStock ?? 1) > 0 && bike.availableCount !== undefined && bike.availableCount <= 0);
+    const isUnavailable = ['Unavailable', 'Maintenance', 'Service', 'In Service', 'Critical Fix', 'Archived'].includes(bike.availability);
+    const isBookable = !isBooked && !isUnavailable && bike.availability !== 'Coming Soon' && bike.type === 'Electric';
+    const availabilityLabel = isBooked ? 'Booked' : isUnavailable ? 'Not Available' : bike.availability;
 
     return (
         <Card className="p-7 sticky top-28 border border-[#EAEFF4] shadow-[0_10px_35px_-5px_rgba(0,0,0,0.06)] rounded-3xl bg-white">
@@ -109,20 +247,45 @@ const BookingWidget: React.FC<{ bike: Bike, searchParams: SearchParams | null, o
                     </div>
                 </div>
                 <span className={`px-3 py-1 text-xs font-bold rounded-full border ${
-                    bike.availability === 'Available' 
+                    isBooked
+                        ? 'bg-rose-50 text-rose-600 border-rose-200/60'
+                        : isUnavailable
+                        ? 'bg-slate-100 text-slate-600 border-slate-300/60'
+                        : bike.availability === 'Available'
                         ? 'bg-emerald-50 text-emerald-600 border-emerald-200/60'
                         : 'bg-amber-50 text-amber-600 border-amber-200/60'
                 }`}>
-                    {bike.availability}
+                    {availabilityLabel}
                 </span>
             </div>
 
             <div className="space-y-4 my-6">
                 <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-[#7C8FAC] mb-1.5">Pickup Location</label>
-                    <div className="p-3 bg-[#F8FAFC] border border-[#EAEFF4] rounded-xl text-xs font-bold text-[#2A3547]">
-                        📍 {currentSearchParams.pickupLocation}
+                    <div className="flex items-center justify-between mb-1.5">
+                        <label htmlFor="pickup-location" className="block text-xs font-bold uppercase tracking-wider text-[#7C8FAC]">Pickup Location</label>
+                        <button
+                            type="button"
+                            onClick={useCurrentLocation}
+                            disabled={isLocating}
+                            className="text-[11px] font-bold text-primary hover:underline disabled:opacity-60"
+                        >
+                            {isLocating ? 'Locating…' : '◎ Use current location'}
+                        </button>
                     </div>
+                    <select
+                        id="pickup-location"
+                        value={currentSearchParams.pickupLocation}
+                        onChange={(e) => setPickupLocation(e.target.value)}
+                        className="w-full p-3 bg-[#F8FAFC] border border-[#EAEFF4] rounded-xl text-xs font-bold text-[#2A3547] focus:outline-none focus:ring-2 focus:ring-primary/30 cursor-pointer"
+                    >
+                        {!locationOptions.includes(currentSearchParams.pickupLocation) && (
+                            <option value={currentSearchParams.pickupLocation}>📍 {currentSearchParams.pickupLocation}</option>
+                        )}
+                        {locationOptions.map(name => (
+                            <option key={name} value={name}>📍 {name}</option>
+                        ))}
+                    </select>
+                    {locationError && <p className="text-[11px] text-red-500 mt-1">{locationError}</p>}
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
@@ -186,18 +349,20 @@ const BookingWidget: React.FC<{ bike: Bike, searchParams: SearchParams | null, o
                     onClick={() => onBookNow(bike, currentSearchParams, addons, totalFare)}
                     className="w-full bg-primary hover:bg-primary-dark text-white font-bold text-xs py-4 rounded-full shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                    <span>Proceed to Booking</span>
-                    <span>→</span>
+                    <span>{isBooked ? 'Currently Booked' : isUnavailable ? 'Not Available' : !isBookable ? 'Coming Soon' : 'Proceed to Booking'}</span>
+                    {isBookable && <span>→</span>}
                 </button>
                 <p className="text-[11px] text-[#7C8FAC] text-center mt-3">
-                    Refundable deposit of ₹{bike.deposit} collected at pickup.
+                    Refundable deposit of ₹{getDeposit(bike)} collected at pickup.
                 </p>
             </div>
         </Card>
     );
 };
 
-const BikeDetailPage: React.FC<BikeDetailPageProps> = ({ bike, allBikes, searchParams, onBack, onBookNow, onSelectBike }) => {
+const BikeDetailPage: React.FC<BikeDetailPageProps> = ({ bike, allBikes, searchParams, pickupLocations = defaultPickupLocations, onBack, onBookNow, onSelectBike }) => {
+    const [isInfoOpen, setIsInfoOpen] = useState(false);
+    const closeInfo = useCallback(() => setIsInfoOpen(false), []);
     const similarBikes = useMemo(() => {
         return allBikes.filter(b => b.type === bike.type && b.id !== bike.id).slice(0, 3);
     }, [allBikes, bike]);
@@ -217,7 +382,7 @@ const BikeDetailPage: React.FC<BikeDetailPageProps> = ({ bike, allBikes, searchP
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10">
                     {/* Left Column: Gallery & Specs */}
                     <div className="lg:col-span-8 space-y-8">
-                        <ImageCarousel images={bike.images} bikeName={bike.name} />
+                        <ImageCarousel images={bike.images} bikeName={bike.name} onShowInfo={() => setIsInfoOpen(true)} />
 
                         <div>
                             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 text-primary text-xs font-bold mb-3 border border-primary/20">
@@ -229,66 +394,11 @@ const BikeDetailPage: React.FC<BikeDetailPageProps> = ({ bike, allBikes, searchP
                             </p>
                         </div>
 
-                        {/* Specs & Pricing Cards */}
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                            <Card className="p-6">
-                                <div className="flex items-center gap-2.5 mb-4 pb-3 border-b border-[#EAEFF4]">
-                                    <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-                                        <CogIcon className="w-5 h-5" />
-                                    </div>
-                                    <h3 className="text-sm font-extrabold text-[#2A3547]">Vehicle Specifications</h3>
-                                </div>
-                                <ul className="space-y-3 text-xs">
-                                    <li className="flex justify-between py-1 border-b border-[#EAEFF4]/50"><span className="text-[#7C8FAC]">Displacement / Motor:</span><span className="font-bold text-[#2A3547]">{bike.specs.cc}</span></li>
-                                    <li className="flex justify-between py-1 border-b border-[#EAEFF4]/50"><span className="text-[#7C8FAC]">Transmission:</span><span className="font-bold text-[#2A3547]">{bike.specs.transmission}</span></li>
-                                    <li className="flex justify-between py-1 border-b border-[#EAEFF4]/50"><span className="text-[#7C8FAC]">Fuel / Power:</span><span className="font-bold text-[#2A3547]">{bike.type === 'Electric' ? '100% Electric Battery' : 'Petrol (4-Stroke)'}</span></li>
-                                    <li className="flex justify-between py-1"><span className="text-[#7C8FAC]">Seating Capacity:</span><span className="font-bold text-[#2A3547]">2 Adults</span></li>
-                                </ul>
-                            </Card>
-
-                            <Card className="p-6">
-                                <div className="flex items-center gap-2.5 mb-4 pb-3 border-b border-[#EAEFF4]">
-                                    <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold text-sm">
-                                        ₹
-                                    </div>
-                                    <h3 className="text-sm font-extrabold text-[#2A3547]">Flexible Tariff Rates</h3>
-                                </div>
-                                <ul className="space-y-3 text-xs">
-                                    <li className="flex justify-between py-1 border-b border-[#EAEFF4]/50"><span className="text-[#7C8FAC]">Hourly Rate:</span><span className="font-bold text-emerald-600">₹{bike.price.hour}/hr</span></li>
-                                    <li className="flex justify-between py-1 border-b border-[#EAEFF4]/50"><span className="text-[#7C8FAC]">Daily Rate:</span><span className="font-bold text-[#2A3547]">₹{bike.price.day}/day</span></li>
-                                    <li className="flex justify-between py-1 border-b border-[#EAEFF4]/50"><span className="text-[#7C8FAC]">Monthly Rental:</span><span className="font-bold text-[#2A3547]">₹{bike.price.month}/mo</span></li>
-                                    <li className="flex justify-between py-1"><span className="text-[#7C8FAC]">Security Deposit:</span><span className="font-bold text-indigo-600">₹{bike.deposit} (Refundable)</span></li>
-                                </ul>
-                            </Card>
-                        </div>
-
-                        {/* Trust Assurances */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4">
-                            <div className="p-4 rounded-2xl bg-white border border-[#EAEFF4] flex items-center gap-3.5">
-                                <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                                    <ShieldCheckIcon className="w-5 h-5" />
-                                </div>
-                                <div>
-                                    <h4 className="text-xs font-bold text-[#2A3547]">100% Insured & Verified</h4>
-                                    <p className="text-[11px] text-[#7C8FAC]">Thoroughly inspected before every trip.</p>
-                                </div>
-                            </div>
-
-                            <div className="p-4 rounded-2xl bg-white border border-[#EAEFF4] flex items-center gap-3.5">
-                                <div className="w-10 h-10 rounded-xl bg-cyan-50 text-cyan-600 flex items-center justify-center shrink-0">
-                                    <SupportIcon className="w-5 h-5" />
-                                </div>
-                                <div>
-                                    <h4 className="text-xs font-bold text-[#2A3547]">24/7 Road Assistance</h4>
-                                    <p className="text-[11px] text-[#7C8FAC]">Dedicated roadside dispatch across the city.</p>
-                                </div>
-                            </div>
-                        </div>
                     </div>
 
                     {/* Right Column: Booking Card */}
                     <div className="lg:col-span-4">
-                        <BookingWidget bike={bike} searchParams={searchParams} onBookNow={onBookNow} />
+                        <BookingWidget bike={bike} searchParams={searchParams} pickupLocations={pickupLocations} onBookNow={onBookNow} />
                     </div>
                 </div>
 
@@ -307,6 +417,7 @@ const BikeDetailPage: React.FC<BikeDetailPageProps> = ({ bike, allBikes, searchP
                     </div>
                 )}
             </div>
+            {isInfoOpen && <BikeInfoDialog bike={bike} onClose={closeInfo} />}
         </div>
     );
 };

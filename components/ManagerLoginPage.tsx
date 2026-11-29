@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { type AdminUser } from '../types';
 import { KeyIcon } from './icons/Icons';
 import { signIn } from '../src/auth';
+import { requirePortalRole } from '../src/adminAccess';
 import { bikeImages } from '../src/assets/bikeImports';
 
 interface ManagerLoginPageProps {
@@ -74,6 +75,14 @@ const ManagerLoginPage: React.FC<ManagerLoginPageProps> = ({
       const result = await signIn(email.trim(), password);
 
       if (result.success && result.user) {
+        const allowedRoles = isGeneralManager
+          ? ['generalmanager'] as const
+          : ['servicemanager', 'service_manager'] as const;
+        const portalRole = await requirePortalRole(result.user.id, allowedRoles);
+        if (!portalRole) {
+          setError(`This account does not have ${selectedRole} access.`);
+          return;
+        }
         const managerUser: AdminUser = {
           id: result.user.id,
           name:

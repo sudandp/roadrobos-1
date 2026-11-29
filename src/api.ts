@@ -9,7 +9,39 @@ import { bikes as constantsBikes, pickupLocations as constantsLocations } from '
 import { getBikeImage, getFallbackImage } from './assets/bikeImports';
 
 // --- SUPABASE CONFIGURATION ---
-const isSupabaseConfigured = !!import.meta.env.VITE_SUPABASE_URL && !!import.meta.env.VITE_SUPABASE_ANON_KEY;
+export interface BookingRequest {
+    bikeId: number;
+    searchParams: { pickupLocation?: string; pickupDate: string; pickupTime: string; dropDate: string; dropTime: string; city?: string };
+    user: Record<string, unknown>;
+    addons?: { helmet: boolean; insurance: boolean };
+    couponCode?: string | null;
+}
+
+export interface ServerQuote {
+    baseFare: number;
+    weekendSurcharge: number;
+    discount: number;
+    platformFee: number;
+    totalPayable: number;
+    offerCode: string | null;
+}
+
+/** Invokes a booking Edge Function and surfaces its customer-safe error message. */
+async function invokeBookingFunction(name: string, body: unknown): Promise<any> {
+    const { data, error } = await supabase.functions.invoke(name, { body });
+    if (!error) return data;
+    const context = (error as { context?: Response }).context;
+    let message = error.message;
+    if (context && typeof context.json === 'function') {
+        try {
+            const payload = await context.json();
+            if (payload?.error) message = payload.error;
+        } catch { /* keep the generic message */ }
+    }
+    throw new Error(message);
+}
+
+const isSupabaseConfigured =!!import.meta.env.VITE_SUPABASE_URL && !!import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 // Helper to handle Supabase errors consistent with previous API usage
 const handleResponse = ({ data, error, status }: { data: any, error: any, status?: number }) => {
@@ -87,6 +119,17 @@ export const userAPI = {
 // BIKE API
 // ============================================================================
 
+const resolveBikeAvailability = (bike: any) => {
+    const totalStock = bike.total_stock ?? 1;
+    const bookedCount = bike.booked_count ?? 0;
+    const availableCount = bike.available_count ?? Math.max(0, totalStock - bookedCount);
+    let availability = bike.availability;
+    if ((availability === 'Available' || availability === 'Limited') && totalStock > 0 && availableCount <= 0) {
+        availability = 'Booked';
+    }
+    return { availableCount, availability };
+};
+
 export const bikeAPI = {
     getAll: async (filters?: { type?: string; availability?: string }) => {
 
@@ -106,46 +149,50 @@ export const bikeAPI = {
         if (error) throw new Error(error.message);
 
         // Transform to match previous API shape
-        return data.map((bike: any) => ({
-            ...bike,
-            specs: {
-                cc: bike.cc,
-                transmission: bike.transmission
-            },
-            price: {
-                hour: bike.price_hour,
-                day: bike.price_day,
-                week: bike.price_week,
-                month: bike.price_month,
-                quarterly: bike.price_quarterly,
-                yearly: bike.price_yearly
-            },
-            minBookingDur: {
-                hour: bike.min_booking_hour,
-                day: bike.min_booking_day
-            },
-            kmLimit: {
-                hour: bike.km_limit_hour,
-                day: bike.km_limit_day,
-                week: bike.km_limit_week,
-                month: bike.km_limit_month
-            },
-            excessKmCharge: bike.excess_km_charge,
-            availableCount: bike.available_count || (bike.total_stock || 0) - (bike.booked_count || 0),
-            service_status: bike.service_status || 'none',
-            currentStatus: bike.current_status || 'readyRent',
-            checks: bike.checks || {},
-            assignedTech: bike.assigned_tech || '',
-            spareParts: bike.spare_parts || [],
-            partsReport: bike.parts_report || '',
-            images: bike.bike_images?.length > 0
-                ? bike.bike_images.sort((a: any, b: any) => a.display_order - b.display_order).map((img: any) => getBikeImage(img.image_url, bike.name))
-                : [getFallbackImage(bike.name)],
-            colorVariants: (bike.bike_color_variants || []).map((cv: any) => ({
-                colorName: cv.color_name,
-                imageUrl: cv.image_url
-            }))
-        })).filter((b: any) => b.images !== undefined).sort((a: any, b: any) => {
+        return data.map((bike: any) => {
+            const { availableCount, availability } = resolveBikeAvailability(bike);
+            return {
+                ...bike,
+                availability,
+                specs: {
+                    cc: bike.cc,
+                    transmission: bike.transmission
+                },
+                price: {
+                    hour: bike.price_hour,
+                    day: bike.price_day,
+                    week: bike.price_week,
+                    month: bike.price_month,
+                    quarterly: bike.price_quarterly,
+                    yearly: bike.price_yearly
+                },
+                minBookingDur: {
+                    hour: bike.min_booking_hour,
+                    day: bike.min_booking_day
+                },
+                kmLimit: {
+                    hour: bike.km_limit_hour,
+                    day: bike.km_limit_day,
+                    week: bike.km_limit_week,
+                    month: bike.km_limit_month
+                },
+                excessKmCharge: bike.excess_km_charge,
+                availableCount,
+                service_status: bike.service_status || 'none',
+                currentStatus: bike.current_status || 'readyRent',
+                checks: bike.checks || {},
+                assignedTech: bike.assigned_tech || '',
+                spareParts: bike.spare_parts || [],
+                partsReport: bike.parts_report || '',
+                images: bike.bike_images?.length > 0
+                    ? bike.bike_images.sort((a: any, b: any) => a.display_order - b.display_order).map((img: any) => getBikeImage(img.image_url, bike.name))
+                    : [getFallbackImage(bike.name)],
+                colorVariants: (bike.bike_color_variants || []).map((cv: any) => ({
+                    colorName: cv.color_name,
+                    imageUrl: cv.image_url
+                }))
+            };
+        }).filter((b: any) => b.images !== undefined).sort((a: any, b: any) => {
             const statusOrder = { 'Available': 0, 'Booked': 1, 'Maintenance': 2, 'Coming Soon': 3 };
             const orderA = statusOrder[a.availability as keyof typeof statusOrder] ?? 99;
             const orderB = statusOrder[b.availability as keyof typeof statusOrder] ?? 99;
@@ -167,8 +214,10 @@ export const bikeAPI = {
 
         if (error) throw new Error(error.message);
 
+        const { availableCount, availability } = resolveBikeAvailability(data);
         return {
             ...data,
+            availability,
             specs: {
                 cc: data.cc,
                 transmission: data.transmission
@@ -192,7 +241,7 @@ export const bikeAPI = {
                 month: data.km_limit_month
             },
             excessKmCharge: data.excess_km_charge,
-            availableCount: data.available_count || (data.total_stock || 0) - (data.booked_count || 0),
+            availableCount,
             service_status: data.service_status || 'none',
             currentStatus: data.current_status || 'readyRent',
             checks: data.checks || {},
@@ -275,25 +324,11 @@ export const bookingAPI = {
     },
 
     // New public booking methods
-    initiate: async (data: any) => {
-        // Use Edge Function for secure order creation + DB insertion
-        const { data: response, error } = await supabase.functions.invoke('create-booking', {
-            body: data
-        });
+    // Both endpoints price the booking on the server from database tariffs and
+    // return the authoritative amount in `quote`; send only what to book.
+    initiate: (data: BookingRequest) => invokeBookingFunction('create-booking', data),
 
-        if (error) throw new Error(error.message);
-        return response;
-    },
-
-    createCash: async (data: any) => {
-        // Use Edge Function or direct DB insert (if policy allows public/anon inserts for this specific flow)
-        // For now, assuming direct DB insert allowed for 'cash' flow or via same edge function
-        const { data: response, error } = await supabase.functions.invoke('create-booking-cash', {
-            body: data
-        });
-        if (error) throw new Error(error.message);
-        return response;
-    },
+    createCash: (data: BookingRequest) => invokeBookingFunction('create-booking-cash', data),
 
     getById: async (id: string) => {
         // id can be numeric ID or string booking_id (e.g. BK123)
@@ -374,33 +409,13 @@ export const bookingAPI = {
  * RAZORPAY LIVE MODE - Payment API
  */
 export const paymentAPI = {
-    createOrder: async (orderData: {
-        amount: number;
-        currency: string;
-        bookingId?: string;
-        userId?: string;
-        customerName?: string;
-    }) => {
-        const { data, error } = await supabase.functions.invoke('payment-order', {
-            body: orderData
-        });
-        if (error) throw new Error(error.message);
-        return data;
-    },
-
+    // Verifies the Razorpay checkout result. The server looks up the booking it
+    // priced when the order was created; no booking data is sent from here.
     verifyPayment: async (paymentData: {
         razorpay_order_id: string;
         razorpay_payment_id: string;
         razorpay_signature: string;
-        booking_id?: string;
-        bookingData?: any; // Add bookingData
-    }) => {
-        const { data, error } = await supabase.functions.invoke('payment-verify', {
-            body: paymentData
-        });
-        if (error) throw new Error(error.message);
-        return data;
-    },
+    }) => invokeBookingFunction('payment-verify', paymentData),
 };
 
 // ============================================================================
@@ -901,7 +916,11 @@ export const adminAPI = {
 
     // Locations (using pickup_locations table)
     getLocations: async (): Promise<PickupLocation[]> => {
-        const { data, error } = await supabase.from('pickup_locations').select('*').eq('is_active', true);
+        const { data, error } = await supabase
+            .from('pickup_locations')
+            .select('*')
+            .eq('is_active', true)
+            .order('id', { ascending: true });
         if (error) {
             console.warn("Failed to fetch locations, using constants:", error);
             return constantsLocations;
@@ -912,8 +931,27 @@ export const adminAPI = {
             status: (l.status as LocationStatus) || 'active'
         }));
     },
-    createLocation: async (name: string) => handleResponse(await supabase.from('pickup_locations').insert({ name, is_active: true })),
-    updateLocation: async (oldName: string, name: string) => handleResponse(await supabase.from('pickup_locations').update({ name }).eq('name', oldName)),
+    createLocation: async (name: string, status: string = 'active') => {
+        const trimmedName = name.trim();
+        return handleResponse(
+            await supabase
+                .from('pickup_locations')
+                .insert({ name: trimmedName, status, is_active: true })
+                .select()
+                .single()
+        );
+    },
+    updateLocation: async (oldName: string, name: string, status?: string) => {
+        const trimmedName = name.trim();
+        return handleResponse(
+            await supabase
+                .from('pickup_locations')
+                .update(status ? { name: trimmedName, status } : { name: trimmedName })
+                .eq('name', oldName)
+                .select()
+                .single()
+        );
+    },
     deleteLocation: async (name: string) => handleResponse(await supabase.from('pickup_locations').delete().eq('name', name)),
 
     // Employees

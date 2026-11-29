@@ -20,6 +20,11 @@ const DocumentScanner: React.FC<DocumentScannerProps> = ({ onDataExtracted, onCl
   const cameraInputRef = useRef<HTMLInputElement>(null);
 
   const startScan = async (file: File) => {
+    if (!['application/pdf', 'image/jpeg', 'image/png'].includes(file.type) || file.size > 10 * 1024 * 1024) {
+      setErrorMsg('Choose a PDF, JPG or PNG file up to 10 MB.');
+      setStep('ERROR');
+      return;
+    }
     setSelectedFile(file);
     setPreviewUrl(URL.createObjectURL(file));
     setStep('SCANNING');
@@ -31,7 +36,13 @@ const DocumentScanner: React.FC<DocumentScannerProps> = ({ onDataExtracted, onCl
       setStep('PREVIEW');
     } catch (err: any) {
       console.error(err);
-      setErrorMsg(err.message || 'AI analysis failed. Please ensure your image is clear and try again.');
+      setErrorMsg(
+        err?.message === 'NO_FIELDS_FOUND'
+          ? 'No details found on this image. Please upload a clear photo of the card.'
+          : err?.message === 'OCR_UNAVAILABLE'
+            ? 'Card reading is unavailable right now. Please type your details.'
+            : 'Could not read this card. Please upload a sharper photo or type your details.'
+      );
       setStep('ERROR');
     }
   };
@@ -111,7 +122,7 @@ const DocumentScanner: React.FC<DocumentScannerProps> = ({ onDataExtracted, onCl
                     <span className="text-sm text-gray-500">JPG, PNG or PDF (Max 10MB)</span>
                     <input 
                       type="file" 
-                      accept=".pdf,.jpg,.jpeg,.png,image/*,application/pdf" 
+                      accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
                       className="hidden" 
                       ref={fileInputRef}
                       onChange={(e) => e.target.files?.[0] && startScan(e.target.files[0])}

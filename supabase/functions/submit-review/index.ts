@@ -45,9 +45,9 @@ serve(async (req) => {
             .single()
 
         if (error) {
-            console.error('Error inserting review:', error)
+            console.error('Error inserting review:', error.code || 'unknown')
             return new Response(
-                JSON.stringify({ success: false, error: error.message }),
+                JSON.stringify({ success: false, error: 'Review could not be submitted.' }),
                 { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
             )
         }
@@ -58,9 +58,9 @@ serve(async (req) => {
         )
 
     } catch (error) {
-        console.error('Unexpected error:', error)
+        console.error('Unexpected review error:', error instanceof Error ? error.name : 'unknown')
         return new Response(
-            JSON.stringify({ success: false, error: error.message }),
+            JSON.stringify({ success: false, error: 'Review could not be submitted.' }),
             { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         )
     }

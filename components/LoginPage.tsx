@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { type AdminUser } from '../types';
 import { KeyIcon } from './icons/Icons';
 import { signIn } from '../src/auth';
+import { requirePortalRole } from '../src/adminAccess';
 import { bikeImages } from '../src/assets/bikeImports';
 
 interface LoginPageProps {
@@ -69,13 +70,18 @@ const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onBackToHome, onG
       const result = await signIn(email, password);
 
       if (result.success && result.user) {
+        const portalRole = await requirePortalRole(result.user.id, ['manager', 'super_admin']);
+        if (!portalRole) {
+          setError('This account does not have administrator access.');
+          return;
+        }
         const adminUser: AdminUser = {
           id: result.user.id,
           name: (result.user as any).name || (result.user as any).user_metadata?.name || result.user.email?.split('@')[0] || 'Administrator',
           email: result.user.email || '',
           role: {
-            id: 'role-super-admin',
-            name: 'Super Admin',
+            id: portalRole,
+            name: portalRole === 'super_admin' ? 'Super Admin' : 'Manager',
             permissions: []
           },
           passwordHash: ''
@@ -124,8 +130,8 @@ const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onBackToHome, onG
             <div>
               {/* Brand Header */}
               <div className="flex items-center gap-2.5 mb-6 cursor-pointer" onClick={onBackToHome}>
-                <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-primary via-[#084C3E] to-primary-light flex items-center justify-center shadow-xs">
-                  <span className="text-white font-black text-sm tracking-tight">RR</span>
+                <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center shadow-xs ring-1 ring-black/5 p-1">
+                  <img src="/logo-mark.png" alt="RoAd RoBo's logo" width={36} height={36} className="w-full h-full object-contain" />
                 </div>
                 <div>
                   <span className="text-lg font-extrabold text-slate-900 tracking-tight block leading-none">

@@ -11,6 +11,15 @@ export default {
                 primary: 'var(--color-primary)',
                 'primary-light': 'var(--color-primary-light)',
                 'primary-dark': 'var(--color-primary-dark)',
+                // Hex brand scale (supports opacity modifiers like bg-brand/10) — used by the admin UI kit
+                brand: {
+                    DEFAULT: '#084C3E',
+                    dark: '#052D24',
+                    mint: '#13DEB9',
+                    50: '#EEF6F3',
+                    100: '#D6EBE3',
+                    200: '#AED6C7',
+                },
                 secondary: 'var(--color-secondary)',
                 'secondary-light': 'var(--color-secondary-light)',
                 warm: 'var(--color-warm)',
@@ -82,6 +91,23 @@ export default {
             fontFamily: {
                 sans: ['Inter', 'Plus Jakarta Sans', 'system-ui', 'sans-serif'],
                 heading: ['Plus Jakarta Sans', 'Inter', 'system-ui', 'sans-serif'],
+            },
+            // ── Global font scale — all Tailwind text-* classes reduced ~15%
+            // so text-6xl (3.75rem) → 3.0rem, text-5xl (3rem) → 2.4rem, etc.
+            fontSize: {
+                xs:   ['0.68rem',  { lineHeight: '1rem' }],
+                sm:   ['0.78rem',  { lineHeight: '1.2rem' }],
+                base: ['0.875rem', { lineHeight: '1.5rem' }],
+                lg:   ['0.95rem',  { lineHeight: '1.6rem' }],
+                xl:   ['1.05rem',  { lineHeight: '1.65rem' }],
+                '2xl':['1.3rem',   { lineHeight: '1.75rem' }],
+                '3xl':['1.6rem',   { lineHeight: '2rem' }],
+                '4xl':['1.9rem',   { lineHeight: '2.2rem' }],
+                '5xl':['2.3rem',   { lineHeight: '1.1' }],
+                '6xl':['2.8rem',   { lineHeight: '1.05' }],
+                '7xl':['3.3rem',   { lineHeight: '1' }],
+                '8xl':['4rem',     { lineHeight: '1' }],
+                '9xl':['5rem',     { lineHeight: '1' }],
             },
         },
     },

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { type Bike } from '../types';
+import { getDeposit } from '../src/utils/pricing';
 
 interface BikeCardProps {
     bike: Bike;
@@ -14,6 +15,34 @@ const BikeCard: React.FC<BikeCardProps> = ({ bike, onSelectBike }) => {
 
     const isElectric = bike.type === 'Electric';
     const isSuperbike = bike.type === 'Superbike';
+    const isBooked = bike.availability === 'Booked' || ((bike.totalStock ?? 1) > 0 && bike.availableCount !== undefined && bike.availableCount <= 0);
+    const isUnavailable = ['Unavailable', 'Maintenance', 'Service', 'In Service', 'Critical Fix', 'Archived'].includes(bike.availability);
+    const isComingSoon = bike.availability === 'Coming Soon' || !isElectric;
+    const canBook = !isBooked && !isUnavailable && !isComingSoon;
+
+    const statusBadgeText = isBooked
+        ? 'Booked'
+        : isUnavailable
+        ? 'Not Available'
+        : bike.availability;
+
+    const statusBadgeClass = isBooked
+        ? 'bg-rose-50/95 text-rose-700 border-rose-300'
+        : isUnavailable
+        ? 'bg-slate-100/95 text-slate-600 border-slate-300'
+        : bike.availability === 'Available'
+        ? 'bg-white/90 text-emerald-700 border-emerald-300'
+        : bike.availability === 'Limited'
+        ? 'bg-white/90 text-amber-700 border-amber-300'
+        : 'bg-white/90 text-slate-500 border-slate-300';
+
+    const statusDotClass = isBooked
+        ? 'bg-rose-500'
+        : isUnavailable
+        ? 'bg-slate-400'
+        : bike.availability === 'Available'
+        ? 'bg-emerald-500 animate-pulse'
+        : 'bg-amber-500';
 
     return (
         <div className="bg-white rounded-3xl border border-[#EAEFF4] shadow-[0_8px_30px_rgb(0,0,0,0.05)] hover:shadow-[0_20px_45px_rgba(8,76,62,0.12)] hover:border-emerald-500/30 transition-all duration-300 transform hover:-translate-y-2 flex flex-col justify-between overflow-hidden group">
@@ -40,17 +69,9 @@ const BikeCard: React.FC<BikeCardProps> = ({ bike, onSelectBike }) => {
 
                     {/* Top Right: Availability Badge */}
                     <div className="absolute top-3.5 right-3.5 z-10">
-                        <span className={`inline-flex items-center gap-1.5 px-3 py-1 text-[10px] font-extrabold rounded-full border backdrop-blur-xs shadow-2xs ${
-                            bike.availability === 'Available'
-                                ? 'bg-white/90 text-emerald-700 border-emerald-300'
-                                : bike.availability === 'Limited'
-                                ? 'bg-white/90 text-amber-700 border-amber-300'
-                                : 'bg-white/90 text-slate-500 border-slate-300'
-                        }`}>
-                            <span className={`w-1.5 h-1.5 rounded-full ${
-                                bike.availability === 'Available' ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
-                            }`}></span>
-                            <span>{bike.availability}</span>
+                        <span className={`inline-flex items-center gap-1.5 px-3 py-1 text-[10px] font-extrabold rounded-full border backdrop-blur-xs shadow-2xs ${statusBadgeClass}`}>
+                            <span className={`w-1.5 h-1.5 rounded-full ${statusDotClass}`}></span>
+                            <span>{statusBadgeText}</span>
                         </span>
                     </div>
 
@@ -127,7 +148,7 @@ const BikeCard: React.FC<BikeCardProps> = ({ bike, onSelectBike }) => {
                                 Refundable Deposit
                             </span>
                             <span className="text-xs font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded-md inline-block mt-0.5">
-                                ₹{bike.deposit}
+                                ₹{getDeposit(bike)}
                             </span>
                         </div>
                     </div>
@@ -137,17 +158,19 @@ const BikeCard: React.FC<BikeCardProps> = ({ bike, onSelectBike }) => {
             {/* Action CTA Button */}
             <div className="p-6 pt-5">
                 <button
-                    onClick={() => { if (bike.type === 'Electric') onSelectBike(bike); }}
-                    disabled={bike.type !== 'Electric'}
+                    onClick={() => { if (canBook) onSelectBike(bike); }}
+                    disabled={!canBook}
                     aria-label={`View details for ${bike.name}`}
                     className={`w-full font-bold text-xs py-3.5 px-4 rounded-xl transition-all flex items-center justify-center gap-2 group/btn active:scale-[0.99] ${
-                        bike.type === 'Electric'
+                        canBook
                             ? 'bg-[#084C3E] hover:bg-[#05362B] text-white shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/30'
-                            : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                            : isBooked
+                            ? 'bg-rose-50 text-rose-600 border border-rose-200 cursor-not-allowed'
+                            : 'bg-slate-200 text-slate-500 cursor-not-allowed'
                     }`}
                 >
-                    <span>{bike.type === 'Electric' ? 'View Details & Book' : 'Coming Soon'}</span>
-                    {bike.type === 'Electric' && <span className="group-hover/btn:translate-x-1 transition-transform">→</span>}
+                    <span>{isBooked ? 'Booked' : isUnavailable ? 'Not Available' : isComingSoon ? 'Coming Soon' : 'View Details & Book'}</span>
+                    {canBook && <span className="group-hover/btn:translate-x-1 transition-transform">→</span>}
                 </button>
             </div>
 

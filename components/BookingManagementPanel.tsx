@@ -1,27 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import Card from './Card';
 import { supabase } from '../src/supabaseClient';
 import api from '../src/api';
 import DateRangeFilter, { FilterParams } from './DateRangeFilter';
-
-interface Booking {
-    id: string;
-    booking_id: string;
-    user_name: string;
-    user_email: string;
-    user_phone: string;
-    bike_name: string;
-    pickup_date: string;
-    pickup_time: string;
-    drop_date: string;
-    drop_time: string;
-    pickup_location: string;
-    total_fare: number;
-    payment_mode: string;
-    payment_status: string;
-    created_at: string;
-    status?: string;
-}
+import {
+    PageHeader, Panel, StatCard, Badge, Avatar, EmptyState, LoadingState, Button, Segmented, table, formatINR, formatDate,
+    RupeeGlyph, ClockGlyph, BoltGlyph, CheckGlyph, DownloadGlyph, CalendarGlyph,
+} from './admin/ui';
+import { isPaidStatus, normaliseBooking, bookingWindow, type AdminBooking } from './admin/bookingUtils';
 
 interface BookingManagementPanelProps {
     initialFilter?: 'all' | 'active' | 'completed' | 'cancelled';
@@ -29,34 +14,18 @@ interface BookingManagementPanelProps {
 }
 
 const BookingManagementPanel: React.FC<BookingManagementPanelProps> = ({ initialFilter = 'all', initialPaymentFilter = 'all' }) => {
-    const [bookings, setBookings] = useState<Booking[]>([]);
+    const [bookings, setBookings] = useState<AdminBooking[]>([]);
     const [loading, setLoading] = useState(true);
-    const [progress, setProgress] = useState(0);
     const [filter, setFilter] = useState<'all' | 'active' | 'completed' | 'cancelled'>(initialFilter);
     const [paymentFilter, setPaymentFilter] = useState<'all' | 'paid' | 'pending'>(initialPaymentFilter);
+    const [query, setQuery] = useState('');
+    const [markingId, setMarkingId] = useState<string | null>(null);
 
-    // Date Filter State - Defaults to Current Month
+    // Defaults to the current month
     const [dateParams, setDateParams] = useState<FilterParams>(() => {
         const today = new Date();
-        return {
-            year: today.getFullYear(),
-            month: today.getMonth() + 1
-        };
+        return { year: today.getFullYear(), month: today.getMonth() + 1 };
     });
-
-    // Simulate progress
-    useEffect(() => {
-        let interval: any;
-        if (loading) {
-            setProgress(0);
-            interval = setInterval(() => {
-                setProgress(prev => (prev >= 95 ? 95 : prev + Math.floor(Math.random() * 15) + 5));
-            }, 250);
-        } else {
-            setProgress(100);
-        }
-        return () => clearInterval(interval);
-    }, [loading]);
 
     useEffect(() => {
         fetchBookings();
@@ -65,445 +34,241 @@ const BookingManagementPanel: React.FC<BookingManagementPanelProps> = ({ initial
     const fetchBookings = async () => {
         try {
             setLoading(true);
+            let q = supabase.from('bookings').select('*').order('created_at', { ascending: false });
 
-            let query = supabase
-                .from('bookings')
-                .select('*')
-                .order('created_at', { ascending: false });
-
-            // Apply Date Filters
             if (dateParams.startDate && dateParams.endDate) {
-                // Custom Range or Year
-                query = query.gte('created_at', `${dateParams.startDate} 00:00:00`)
-                    .lte('created_at', `${dateParams.endDate} 23:59:59`);
+                q = q.gte('created_at', `${dateParams.startDate} 00:00:00`).lte('created_at', `${dateParams.endDate} 23:59:59`);
             } else if (dateParams.year && dateParams.month && dateParams.day) {
-                // Specific Day
                 const dateStr = `${dateParams.year}-${String(dateParams.month).padStart(2, '0')}-${String(dateParams.day).padStart(2, '0')}`;
-                query = query.gte('created_at', `${dateStr} 00:00:00`)
-                    .lte('created_at', `${dateStr} 23:59:59`);
+                q = q.gte('created_at', `${dateStr} 00:00:00`).lte('created_at', `${dateStr} 23:59:59`);
             } else if (dateParams.year && dateParams.month) {
-                // Specific Month
                 const start = `${dateParams.year}-${String(dateParams.month).padStart(2, '0')}-01`;
                 const lastDay = new Date(dateParams.year, dateParams.month, 0).getDate();
                 const end = `${dateParams.year}-${String(dateParams.month).padStart(2, '0')}-${lastDay}`;
-                query = query.gte('created_at', `${start} 00:00:00`)
-                    .lte('created_at', `${end} 23:59:59`);
+                q = q.gte('created_at', `${start} 00:00:00`).lte('created_at', `${end} 23:59:59`);
             }
 
-            const { data, error } = await query;
-
+            const { data, error } = await q;
             if (error) throw error;
-
-            const formattedData = (data || []).map((b: any) => ({
-                ...b,
-                user_name: b.user_name || b.rider_name || 'Guest User',
-                user_email: b.user_email || b.email_id || 'N/A',
-                user_phone: b.user_phone || b.contact_number || 'N/A',
-                bike_name: b.vehicle_name || b.bike_name || 'Unknown Bike',
-                total_fare: Number(b.total_payable || b.total_fare || 0),
-            }));
-
-            setBookings(formattedData);
+            setBookings((data || []).map(normaliseBooking));
         } catch (error) {
             console.error('Error fetching bookings:', error);
         } finally {
-            setTimeout(() => {
-                setLoading(false);
-            }, 600);
+            setLoading(false);
         }
     };
 
     const handleMarkPaid = async (bookingId: string) => {
+        if (!window.confirm('Mark this booking as paid in cash?')) return;
+        setMarkingId(bookingId);
         try {
             await api.booking.updatePaymentStatus(bookingId, 'completed', 'CASH');
-            setBookings(prev => prev.map(b =>
-                b.id === bookingId
-                    ? { ...b, payment_status: 'Paid', payment_mode: 'CASH' }
-                    : b
-            ));
-            alert('Payment marked as Collected/Completed.');
+            setBookings(prev => prev.map(b => b.id === bookingId ? { ...b, payment_status: 'completed', payment_mode: 'CASH' } : b));
         } catch (error) {
             console.error('Error updating payment:', error);
             alert('Failed to update payment status.');
+        } finally {
+            setMarkingId(null);
         }
     };
 
-    const isActiveBooking = (booking: Booking) => {
-        const dropDate = new Date(`${booking.drop_date}T${booking.drop_time}`);
-        return dropDate >= new Date();
+    const isActiveBooking = (booking: AdminBooking) => {
+        const { end } = bookingWindow(booking);
+        return !!end && end >= new Date();
     };
+    const isCancelled = (b: AdminBooking) => (b.status || '').toLowerCase() === 'cancelled';
 
-    const filteredBookings = bookings.filter(b => {
-        if (filter === 'active' && !isActiveBooking(b)) return false;
-        if (filter === 'completed' && isActiveBooking(b)) return false;
-        if (filter === 'cancelled' && b.status !== 'Cancelled') return false;
-        if (paymentFilter === 'paid' && b.payment_status?.toLowerCase() !== 'paid') return false;
-        if (paymentFilter === 'pending' && b.payment_status?.toLowerCase() === 'paid') return false;
+    const searched = bookings.filter(b => !query || `${b.booking_id} ${b.user_name} ${b.user_phone} ${b.bike_name}`.toLowerCase().includes(query.toLowerCase()));
+    const filteredBookings = searched.filter(b => {
+        if (filter === 'active' && (!isActiveBooking(b) || isCancelled(b))) return false;
+        if (filter === 'completed' && (isActiveBooking(b) || isCancelled(b))) return false;
+        if (filter === 'cancelled' && !isCancelled(b)) return false;
+        if (paymentFilter === 'paid' && !isPaidStatus(b.payment_status)) return false;
+        if (paymentFilter === 'pending' && isPaidStatus(b.payment_status)) return false;
         return true;
     });
 
-    const activeBookings = bookings.filter(isActiveBooking);
-    const completedBookings = bookings.filter(b => !isActiveBooking(b));
-
-    // Stats Calculations for Current View
-    const totalRevenue = bookings
-        .filter(b => b.payment_status?.toLowerCase() === 'paid')
-        .reduce((sum, b) => sum + (b.total_fare || 0), 0);
-
-    const pendingRevenue = bookings
-        .filter(b => b.payment_status?.toLowerCase() !== 'paid')
-        .reduce((sum, b) => sum + (b.total_fare || 0), 0);
+    const activeBookings = bookings.filter(b => isActiveBooking(b) && !isCancelled(b));
+    const completedBookings = bookings.filter(b => !isActiveBooking(b) && !isCancelled(b));
+    const cancelledBookings = bookings.filter(isCancelled);
+    const totalRevenue = bookings.filter(b => isPaidStatus(b.payment_status)).reduce((sum, b) => sum + (b.total_fare || 0), 0);
+    const pending = bookings.filter(b => !isPaidStatus(b.payment_status) && !isCancelled(b));
+    const pendingRevenue = pending.reduce((sum, b) => sum + (b.total_fare || 0), 0);
 
     const handleExport = () => {
-        const headers = ["Booking ID", "Customer", "Email", "Phone", "Bike", "Pickup", "Drop-off", "Amount", "Payment Mode", "Payment Status"];
-        const csvContent = "data:text/csv;charset=utf-8,"
-            + headers.join(",") + "\n"
-            + filteredBookings.map(b => [
-                b.booking_id,
-                b.user_name,
-                b.user_email,
-                b.user_phone,
-                b.bike_name,
-                `${b.pickup_date} ${b.pickup_time}`,
-                `${b.drop_date} ${b.drop_time}`,
-                b.total_fare,
-                b.payment_mode,
-                b.payment_status
-            ].join(",")).join("\n");
+        const headers = ['Booking ID', 'Customer', 'Email', 'Phone', 'Bike', 'Pickup', 'Drop-off', 'Hub', 'Amount', 'Payment Mode', 'Payment Status'];
+        const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const csv = [headers.join(','), ...filteredBookings.map(b => [
+            b.booking_id, b.user_name, b.user_email, b.user_phone, b.bike_name,
+            `${b.pickup_date} ${b.pickup_time}`, `${b.drop_date} ${b.drop_time}`, b.pickup_location,
+            b.total_fare, b.payment_mode, isPaidStatus(b.payment_status) ? 'Paid' : (b.payment_status || 'Pending'),
+        ].map(esc).join(','))].join('\n');
 
-        const encodedUri = encodeURI(csvContent);
-        const link = document.createElement("a");
-        const url = URL.createObjectURL(new Blob([csvContent], { type: 'text/csv' }));
-        link.setAttribute("href", url);
-        link.setAttribute("download", `bookings-${filter}.csv`);
+        const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `bookings-${filter}.csv`;
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
+        URL.revokeObjectURL(url);
     };
 
-    const formatCurrency = (amount: number) => {
-        return `₹${amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    };
+    const statusBadge = (b: AdminBooking) => isCancelled(b)
+        ? <Badge tone="danger">Cancelled</Badge>
+        : isActiveBooking(b) ? <Badge tone="info">Upcoming / active</Badge> : <Badge tone="neutral">Completed</Badge>;
 
     return (
-        <div className="animate-fade-in relative min-h-screen">
-            {/* Loading Overlay */}
-            {loading && (
-                <div className="absolute inset-0 z-50 flex flex-col items-center justify-start pt-32 bg-white/80 backdrop-blur-[2px] transition-all duration-300">
-                    <div className="sticky top-32 flex flex-col items-center w-full">
-                        <div className="text-5xl font-black text-primary mb-6 animate-pulse drop-shadow-sm">{progress}%</div>
-                        <div className="w-96 bg-gray-200 rounded-full h-4 overflow-hidden shadow-inner border border-gray-100">
-                            <div
-                                className="bg-gradient-to-r from-primary to-green-400 h-full rounded-full transition-all duration-200 ease-out shadow-[0_0_10px_rgba(16,185,129,0.5)]"
-                                style={{ width: `${progress}%` }}
-                            ></div>
-                        </div>
-                        <p className="text-gray-600 mt-4 font-semibold tracking-wide uppercase text-sm">Fetching Data...</p>
-                    </div>
-                </div>
-            )}
+        <div>
+            <PageHeader
+                title="Bookings"
+                description="Every rental, its schedule and payment state."
+                actions={<>
+                    <DateRangeFilter onFilterChange={setDateParams} initialFilterType="month" />
+                    <Button variant="secondary" icon={<DownloadGlyph />} onClick={handleExport} disabled={filteredBookings.length === 0}>Export CSV</Button>
+                </>}
+            />
 
-            {/* Header */}
-            <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4 mb-6">
-                <div>
-                    <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Fleet Bookings</h1>
-                    <p className="text-gray-600 mt-1">
-                        Manage all bike rental bookings.
-                    </p>
-                </div>
-
-                <div className="flex flex-col sm:flex-row gap-3 items-center w-full sm:w-auto">
-                    <DateRangeFilter
-                        onFilterChange={setDateParams}
-                        initialFilterType="month"
-                    />
-
-                    <button
-                        onClick={handleExport}
-                        className="bg-primary text-white font-semibold py-2.5 px-4 rounded-lg hover:shadow-lg transition flex items-center gap-2 whitespace-nowrap h-[42px]"
-                    >
-                        📥 Export to CSV
-                    </button>
-                </div>
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+                <StatCard label="Collected" value={formatINR(totalRevenue)} hint="Paid bookings in this period" icon={<RupeeGlyph />} tone="success" onClick={() => setPaymentFilter('paid')} />
+                <StatCard label="Outstanding" value={formatINR(pendingRevenue)} hint={`${pending.length} unpaid bookings`} icon={<ClockGlyph />} tone="danger" onClick={() => setPaymentFilter('pending')} />
+                <StatCard label="Upcoming / active" value={activeBookings.length} hint="Drop-off still ahead" icon={<BoltGlyph />} tone="info" onClick={() => setFilter('active')} />
+                <StatCard label="Completed" value={completedBookings.length} hint="Drop-off time has passed" icon={<CheckGlyph />} tone="neutral" onClick={() => setFilter('completed')} />
             </div>
 
-            <div className={`transition-all duration-300 ${loading ? 'opacity-40 blur-[1px] pointer-events-none' : 'opacity-100'}`}>
-
-                {/* Stats Cards (Flexy Modern Style) */}
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-                    {/* Total Revenue */}
-                    <Card className="p-5 hover:-translate-y-0.5 transition-all">
-                        <div className="flex items-center justify-between">
-                            <div>
-                                <p className="text-xs font-bold uppercase tracking-wider text-[#7C8FAC]">Total Revenue</p>
-                                <h3 className="text-2xl font-extrabold text-emerald-600 mt-1">
-                                    {formatCurrency(totalRevenue)}
-                                </h3>
-                            </div>
-                            <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
-                                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                </svg>
-                            </div>
-                        </div>
-                    </Card>
-
-                    {/* Pending Payments */}
-                    <Card className="p-5 hover:-translate-y-0.5 transition-all">
-                        <div className="flex items-center justify-between">
-                            <div>
-                                <p className="text-xs font-bold uppercase tracking-wider text-[#7C8FAC]">Pending Payments</p>
-                                <h3 className="text-2xl font-extrabold text-rose-600 mt-1">
-                                    {formatCurrency(pendingRevenue)}
-                                </h3>
-                            </div>
-                            <div className="w-11 h-11 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center font-bold">
-                                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                </svg>
-                            </div>
-                        </div>
-                    </Card>
-
-                    {/* Active Rentals */}
-                    <Card className="p-5 hover:-translate-y-0.5 transition-all">
-                        <div className="flex items-center justify-between">
-                            <div>
-                                <p className="text-xs font-bold uppercase tracking-wider text-[#7C8FAC]">Active Rides</p>
-                                <h3 className="text-2xl font-extrabold text-cyan-600 mt-1">
-                                    {activeBookings.length}
-                                </h3>
-                            </div>
-                            <div className="w-11 h-11 rounded-xl bg-cyan-50 text-cyan-600 flex items-center justify-center font-bold">
-                                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
-                                </svg>
-                            </div>
-                        </div>
-                    </Card>
-
-                    {/* Completed Rides */}
-                    <Card className="p-5 hover:-translate-y-0.5 transition-all">
-                        <div className="flex items-center justify-between">
-                            <div>
-                                <p className="text-xs font-bold uppercase tracking-wider text-[#7C8FAC]">Completed</p>
-                                <h3 className="text-2xl font-extrabold text-indigo-600 mt-1">
-                                    {completedBookings.length}
-                                </h3>
-                            </div>
-                            <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold">
-                                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                </svg>
-                            </div>
-                        </div>
-                    </Card>
-                </div>
-
-
-                {/* Modern Filter Bar */}
-                <Card className="p-5 mb-6">
-                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                        <div>
-                            <span className="text-xs font-bold uppercase tracking-wider text-[#7C8FAC] block mb-2">Booking Status</span>
-                            <div className="flex flex-wrap gap-2">
-                                {['all', 'active', 'completed'].map((status) => (
-                                    <button
-                                        key={status}
-                                        onClick={() => setFilter(status as any)}
-                                        className={`px-4 py-2 rounded-full text-xs font-bold transition-all capitalize ${filter === status
-                                            ? 'bg-primary text-white shadow-sm'
-                                            : 'bg-[#F4F7FB] text-[#7C8FAC] hover:bg-slate-200/80 hover:text-[#2A3547]'
-                                            }`}
-                                    >
-                                        {status === 'all' ? `All (${bookings.length})` :
-                                            status === 'active' ? `Active (${activeBookings.length})` :
-                                                `Completed (${completedBookings.length})`}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-
-                        <div>
-                            <span className="text-xs font-bold uppercase tracking-wider text-[#7C8FAC] block mb-2">Payment Status</span>
-                            <div className="flex flex-wrap gap-2">
-                                {['all', 'paid', 'pending'].map((status) => (
-                                    <button
-                                        key={status}
-                                        onClick={() => setPaymentFilter(status as any)}
-                                        className={`px-4 py-2 rounded-full text-xs font-bold transition-all capitalize ${paymentFilter === status
-                                            ? 'bg-emerald-600 text-white shadow-sm'
-                                            : 'bg-[#F4F7FB] text-[#7C8FAC] hover:bg-slate-200/80 hover:text-[#2A3547]'
-                                            }`}
-                                    >
-                                        {status === 'all' ? 'All Payments' : status === 'paid' ? 'Paid' : 'Pending / Cash'}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
+            <Panel>
+                <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 px-5 sm:px-6 py-4">
+                    <div className="flex flex-wrap gap-2">
+                        <Segmented
+                            value={filter}
+                            onChange={setFilter}
+                            options={[
+                                { value: 'all', label: 'All', count: bookings.length },
+                                { value: 'active', label: 'Active', count: activeBookings.length },
+                                { value: 'completed', label: 'Completed', count: completedBookings.length },
+                                { value: 'cancelled', label: 'Cancelled', count: cancelledBookings.length },
+                            ]}
+                        />
+                        <Segmented
+                            value={paymentFilter}
+                            onChange={setPaymentFilter}
+                            options={[{ value: 'all', label: 'Any payment' }, { value: 'paid', label: 'Paid' }, { value: 'pending', label: 'Unpaid' }]}
+                        />
                     </div>
-                </Card>
-
-                {/* Mobile Card View */}
-                <div className="md:hidden space-y-4">
-                    {filteredBookings.length === 0 ? (
-                        <Card className="p-8 text-center">
-                            <p className="text-gray-500">No bookings found matching the selected filters.</p>
-                        </Card>
-                    ) : (
-                        filteredBookings.map(booking => {
-                            const isActive = isActiveBooking(booking);
-                            return (
-                                <Card key={booking.id} className="p-5 space-y-3">
-                                    <div className="flex justify-between items-start">
-                                        <div className="flex items-center gap-3">
-                                            <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-indigo-500 to-cyan-500 text-white font-bold flex items-center justify-center text-sm shadow-xs">
-                                                {(booking.user_name || 'U').charAt(0).toUpperCase()}
-                                            </div>
-                                            <div>
-                                                <div className="font-mono text-xs font-bold text-primary">{booking.booking_id}</div>
-                                                <div className="text-sm font-bold text-[#2A3547]">{booking.user_name}</div>
-                                                <div className="text-xs text-[#7C8FAC]">{booking.user_phone}</div>
-                                            </div>
-                                        </div>
-                                        <div className="flex flex-col items-end gap-1">
-                                            <span className={`px-2.5 py-1 text-[11px] font-bold rounded-full ${isActive ? 'bg-cyan-50 text-cyan-600 border border-cyan-200/60' : 'bg-slate-100 text-slate-700'
-                                                }`}>
-                                                {isActive ? 'Active' : 'Completed'}
-                                            </span>
-                                            <span className={`px-2.5 py-1 text-[11px] font-bold rounded-full ${booking.payment_status?.toLowerCase() === 'paid'
-                                                ? 'bg-emerald-50 text-emerald-600 border border-emerald-200/60'
-                                                : 'bg-amber-50 text-amber-600 border border-amber-200/60'
-                                                }`}>
-                                                {booking.payment_status || 'Pending'}
-                                            </span>
-                                        </div>
-                                    </div>
-
-                                    <div className="border-t border-[#EAEFF4] pt-3 space-y-2 text-xs">
-                                        <div className="flex justify-between">
-                                            <span className="text-[#7C8FAC]">Vehicle:</span>
-                                            <span className="font-semibold text-[#2A3547]">{booking.bike_name}</span>
-                                        </div>
-                                        <div className="flex justify-between">
-                                            <span className="text-[#7C8FAC]">Pickup Point:</span>
-                                            <span className="font-medium text-[#2A3547]">{booking.pickup_location || 'N/A'}</span>
-                                        </div>
-                                        <div className="flex justify-between">
-                                            <span className="text-[#7C8FAC]">Schedule:</span>
-                                            <span className="font-medium text-[#2A3547]">{booking.pickup_date} → {booking.drop_date}</span>
-                                        </div>
-                                        <div className="flex justify-between">
-                                            <span className="text-[#7C8FAC]">Total Fare:</span>
-                                            <span className="font-extrabold text-primary text-sm">₹{(booking.total_fare || 0).toFixed(2)}</span>
-                                        </div>
-                                    </div>
-
-                                    {booking.payment_status?.toLowerCase() !== 'paid' && (
-                                        <div className="pt-3 border-t border-[#EAEFF4]">
-                                            <button
-                                                onClick={() => handleMarkPaid(booking.id)}
-                                                className="w-full text-xs font-bold bg-emerald-600 text-white py-2 rounded-full hover:bg-emerald-700 transition shadow-sm"
-                                            >
-                                                Mark Cash Collected / Paid
-                                            </button>
-                                        </div>
-                                    )}
-                                </Card>
-                            );
-                        })
-                    )}
+                    <div className="relative w-full xl:w-72">
+                        <svg className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+                        <input
+                            type="search"
+                            value={query}
+                            onChange={e => setQuery(e.target.value)}
+                            placeholder="Search ID, name, phone, bike…"
+                            aria-label="Search bookings"
+                            className="w-full h-10 pl-9 pr-3.5 rounded-xl border border-slate-200 bg-white text-sm placeholder:text-slate-400 focus:outline-none focus:border-brand focus:ring-4 focus:ring-brand/10"
+                        />
+                    </div>
                 </div>
 
-                {/* Desktop Table View */}
-                <div className="hidden md:block">
-                    <Card className="overflow-hidden">
-                        <div className="overflow-x-auto">
-                            <table className="w-full text-xs text-left">
-                                <thead className="bg-[#F8FAFC] border-b border-[#EAEFF4]">
-                                    <tr className="text-[#7C8FAC] uppercase font-bold tracking-wider">
-                                        <th className="px-5 py-3.5">Booking ID</th>
-                                        <th className="px-5 py-3.5">Customer</th>
-                                        <th className="px-5 py-3.5">Bike Model</th>
-                                        <th className="px-5 py-3.5">Pickup</th>
-                                        <th className="px-5 py-3.5">Drop-off</th>
-                                        <th className="px-5 py-3.5">Amount</th>
-                                        <th className="px-5 py-3.5">Payment</th>
-                                        <th className="px-5 py-3.5">Status</th>
+                {loading ? (
+                    <LoadingState label="Loading bookings…" />
+                ) : filteredBookings.length === 0 ? (
+                    <EmptyState
+                        icon={<CalendarGlyph />}
+                        title={bookings.length ? 'No bookings match these filters' : 'No bookings in this period'}
+                        description={bookings.length ? 'Try clearing the search or switching filters.' : 'Pick a different month or date range above.'}
+                        action={bookings.length > 0 && <Button variant="secondary" size="sm" onClick={() => { setFilter('all'); setPaymentFilter('all'); setQuery(''); }}>Clear filters</Button>}
+                    />
+                ) : (
+                    <>
+                        {/* Mobile */}
+                        <ul className="md:hidden divide-y divide-slate-100 border-t border-slate-100">
+                            {filteredBookings.map(b => (
+                                <li key={b.id} className="p-4 space-y-3">
+                                    <div className="flex items-start justify-between gap-3">
+                                        <div className="flex items-center gap-3 min-w-0">
+                                            <Avatar name={b.user_name} size="sm" />
+                                            <div className="min-w-0">
+                                                <p className="font-semibold text-slate-900 truncate">{b.user_name}</p>
+                                                <p className="text-xs text-slate-500 font-mono">{b.booking_id}</p>
+                                            </div>
+                                        </div>
+                                        <p className="font-semibold text-slate-900 tabular-nums">{formatINR(b.total_fare)}</p>
+                                    </div>
+                                    <p className="text-[13px] text-slate-600">{b.bike_name} · {formatDate(b.pickup_date)} → {formatDate(b.drop_date)}{b.pickup_location ? ` · ${b.pickup_location}` : ''}</p>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        {statusBadge(b)}
+                                        <Badge tone={isPaidStatus(b.payment_status) ? 'success' : 'warning'}>{isPaidStatus(b.payment_status) ? 'Paid' : 'Unpaid'}</Badge>
+                                        {!isPaidStatus(b.payment_status) && !isCancelled(b) && (
+                                            <Button size="sm" variant="secondary" className="ml-auto" disabled={markingId === b.id} onClick={() => handleMarkPaid(b.id)}>Mark paid</Button>
+                                        )}
+                                    </div>
+                                </li>
+                            ))}
+                        </ul>
+
+                        {/* Desktop */}
+                        <div className={`hidden md:block ${table.wrap}`}>
+                            <table className={table.table}>
+                                <thead className={table.thead}>
+                                    <tr>
+                                        <th className={table.th}>Booking</th>
+                                        <th className={table.th}>Customer</th>
+                                        <th className={table.th}>Bike</th>
+                                        <th className={table.th}>Pickup</th>
+                                        <th className={table.th}>Drop-off</th>
+                                        <th className={`${table.th} text-right`}>Amount</th>
+                                        <th className={table.th}>Payment</th>
+                                        <th className={table.th}>Status</th>
                                     </tr>
                                 </thead>
-                                <tbody className="divide-y divide-[#EAEFF4]">
-                                    {filteredBookings.length === 0 ? (
-                                        <tr>
-                                            <td colSpan={8} className="px-6 py-10 text-center text-[#7C8FAC]">
-                                                No bookings found matching the selected filters.
+                                <tbody className={table.tbody}>
+                                    {filteredBookings.map(b => (
+                                        <tr key={b.id} className={table.tr}>
+                                            <td className={`${table.td} font-mono text-xs font-medium text-slate-900 whitespace-nowrap`}>{b.booking_id || b.id.slice(0, 8)}</td>
+                                            <td className={table.td}>
+                                                <div className="flex items-center gap-3">
+                                                    <Avatar name={b.user_name} size="sm" />
+                                                    <div className="min-w-0">
+                                                        <p className="font-medium text-slate-900 whitespace-nowrap">{b.user_name}</p>
+                                                        <p className="text-xs text-slate-500">{b.user_phone}</p>
+                                                    </div>
+                                                </div>
                                             </td>
+                                            <td className={table.td}>
+                                                <p className="text-slate-900">{b.bike_name}</p>
+                                                {b.pickup_location && <p className="text-xs text-slate-500">{b.pickup_location}</p>}
+                                            </td>
+                                            <td className={`${table.td} whitespace-nowrap`}>
+                                                <p className="text-slate-900">{formatDate(b.pickup_date)}</p>
+                                                <p className="text-xs text-slate-500">{b.pickup_time}</p>
+                                            </td>
+                                            <td className={`${table.td} whitespace-nowrap`}>
+                                                <p className="text-slate-900">{formatDate(b.drop_date)}</p>
+                                                <p className="text-xs text-slate-500">{b.drop_time}</p>
+                                            </td>
+                                            <td className={`${table.td} text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap`}>{formatINR(b.total_fare)}</td>
+                                            <td className={table.td}>
+                                                <div className="flex items-center gap-2">
+                                                    <Badge tone={isPaidStatus(b.payment_status) ? 'success' : 'warning'}>{isPaidStatus(b.payment_status) ? 'Paid' : 'Unpaid'}</Badge>
+                                                    {b.payment_mode && <span className="text-xs text-slate-400 uppercase">{b.payment_mode}</span>}
+                                                    {!isPaidStatus(b.payment_status) && !isCancelled(b) && (
+                                                        <Button size="sm" variant="secondary" disabled={markingId === b.id} onClick={() => handleMarkPaid(b.id)} title="Record a cash payment">
+                                                            {markingId === b.id ? 'Saving…' : 'Mark paid'}
+                                                        </Button>
+                                                    )}
+                                                </div>
+                                            </td>
+                                            <td className={table.td}>{statusBadge(b)}</td>
                                         </tr>
-                                    ) : (
-                                        filteredBookings.map(booking => {
-                                            const isActive = isActiveBooking(booking);
-                                            return (
-                                                <tr key={booking.id} className="hover:bg-[#F8FAFC] transition-colors">
-                                                    <td className="px-5 py-4 font-mono font-bold text-primary">{booking.booking_id}</td>
-                                                    <td className="px-5 py-4">
-                                                        <div className="flex items-center gap-2.5">
-                                                            <div className="w-7 h-7 rounded-full bg-gradient-to-br from-indigo-100 to-indigo-200 text-indigo-700 font-bold flex items-center justify-center text-[10px]">
-                                                                {(booking.user_name || 'U').charAt(0).toUpperCase()}
-                                                            </div>
-                                                            <div>
-                                                                <div className="font-bold text-[#2A3547]">{booking.user_name}</div>
-                                                                <div className="text-[11px] text-[#7C8FAC]">{booking.user_phone}</div>
-                                                            </div>
-                                                        </div>
-                                                    </td>
-                                                    <td className="px-5 py-4 font-semibold text-[#2A3547]">{booking.bike_name}</td>
-                                                    <td className="px-5 py-4">
-                                                        <div className="text-[#2A3547] font-medium">{booking.pickup_date}</div>
-                                                        <div className="text-[11px] text-[#7C8FAC]">{booking.pickup_time}</div>
-                                                    </td>
-                                                    <td className="px-5 py-4">
-                                                        <div className="text-[#2A3547] font-medium">{booking.drop_date}</div>
-                                                        <div className="text-[11px] text-[#7C8FAC]">{booking.drop_time}</div>
-                                                    </td>
-                                                    <td className="px-5 py-4 font-extrabold text-primary text-sm">₹{(booking.total_fare || 0).toFixed(2)}</td>
-                                                    <td className="px-5 py-4">
-                                                        <div className="flex items-center gap-2">
-                                                            <span className={`inline-flex px-2.5 py-1 text-[10px] font-bold rounded-full ${booking.payment_status?.toLowerCase() === 'paid'
-                                                                ? 'bg-emerald-50 text-emerald-600 border border-emerald-200/60'
-                                                                : 'bg-amber-50 text-amber-600 border border-amber-200/60'
-                                                                }`}>
-                                                                {booking.payment_status || 'Pending'}
-                                                            </span>
-                                                            {booking.payment_status?.toLowerCase() !== 'paid' && (
-                                                                <button
-                                                                    onClick={() => handleMarkPaid(booking.id)}
-                                                                    className="text-[10px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded-full transition shadow-xs"
-                                                                    title="Mark as Cash Collected/Paid"
-                                                                >
-                                                                    Mark Paid
-                                                                </button>
-                                                            )}
-                                                        </div>
-                                                    </td>
-                                                    <td className="px-5 py-4">
-                                                        <span className={`px-2.5 py-1 inline-flex text-[10px] font-bold rounded-full ${isActive ? 'bg-cyan-50 text-cyan-600 border border-cyan-200/60' : 'bg-slate-100 text-slate-600'
-                                                            }`}>
-                                                            {isActive ? 'Active' : 'Completed'}
-                                                        </span>
-                                                    </td>
-                                                </tr>
-                                            );
-                                        })
-                                    )}
+                                    ))}
                                 </tbody>
                             </table>
                         </div>
-                    </Card>
-                </div>
-            </div>
+                        <div className="px-5 sm:px-6 py-3 border-t border-slate-100 text-xs text-slate-500">Showing {filteredBookings.length} of {bookings.length} bookings</div>
+                    </>
+                )}
+            </Panel>
         </div>
     );
 };
 
 export default BookingManagementPanel;
-

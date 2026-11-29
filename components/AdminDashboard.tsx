@@ -1,8 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { type AdminUser, type Bike, type BikeUnit, type Offer, type Enquiry, AvailabilityStatus, type Review, type Transaction, type Employee, type SiteContent, type Role, type Application, type PickupLocation, type LocationStatus, type PickupLocationStatus } from '../types';
-import { CogIcon, LogoutIcon, PencilAltIcon, UsersIcon, ViewGridIcon, XIcon, MenuAlt2Icon, ClipboardListIcon, LocationMarkerIcon, TagIcon, MailIcon, TrashIcon, PlusIcon, StarIcon, CreditCardIcon, DocumentCheckIcon, DocumentDownloadIcon, ChartBarIcon, ShieldCheckIcon, EyeIcon, CheckCircleIcon, BanIcon } from './icons/Icons';
-import Card from './Card';
-import DateRangeFilter, { FilterParams } from './DateRangeFilter';
+import { type AdminUser, type Bike, type BikeUnit, type Offer, type Enquiry, type Review, type Transaction, type Employee, type SiteContent, type Application, type PickupLocation, type LocationStatus, type PickupLocationStatus } from '../types';
+import { LogoutIcon, PencilAltIcon, XIcon, MenuAlt2Icon, TrashIcon, EyeIcon, CheckCircleIcon, BanIcon, DocumentDownloadIcon } from './icons/Icons';
 import { adminRoles } from '../constants';
 import api from '../src/api';
 import { supabase } from '../src/supabaseClient';
@@ -10,7 +8,14 @@ import ReportsPanel from './ReportsPanel';
 import TransactionManagementPanel from './TransactionManagementPanel';
 import BookingManagementPanel from './BookingManagementPanel';
 import SettlementPanel from './SettlementPanel';
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, Cell } from 'recharts';
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
+import {
+    PageHeader, Panel, PanelHeader, StatCard, Badge, Avatar, EmptyState, Spinner, Stars, Button, IconButton, Segmented, Field, Modal,
+    table, inputCls, textareaCls, formatINR, formatDate, type Tone,
+    RupeeGlyph, CalendarGlyph, BoltGlyph, BikeGlyph, ClockGlyph, ChartGlyph, PinGlyph, UsersGlyph, ChatGlyph, StarGlyph, BriefcaseGlyph,
+    TagGlyph, RefreshGlyph, PlusGlyph, ArrowRightGlyph, CheckGlyph,
+} from './admin/ui';
+import { isPaidStatus, normaliseBooking, bookingWindow, type AdminBooking } from './admin/bookingUtils';
 
 interface AdminDashboardProps {
     user: AdminUser;
@@ -41,29 +46,63 @@ interface AdminDashboardProps {
 
 type AdminPanel = 'dashboard' | 'bookings' | 'fleet' | 'locations' | 'offers' | 'enquiries' | 'reviews' | 'transactions' | 'content' | 'users' | 'settings' | 'employees' | 'applications' | 'reports' | 'settlements';
 
+/* ---------------------------------------------------------------- Nav glyphs */
+
+const navGlyph = (d: string) => (
+    <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d={d} /></svg>
+);
+const NAV_ICONS: Record<AdminPanel, React.ReactNode> = {
+    dashboard: navGlyph('M4 5a1 1 0 011-1h4a1 1 0 011 1v5a1 1 0 01-1 1H5a1 1 0 01-1-1V5zm10 0a1 1 0 011-1h4a1 1 0 011 1v2a1 1 0 01-1 1h-4a1 1 0 01-1-1V5zM4 15a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1v-4zm10-3a1 1 0 011-1h4a1 1 0 011 1v7a1 1 0 01-1 1h-4a1 1 0 01-1-1v-7z'),
+    reports: navGlyph('M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z'),
+    bookings: navGlyph('M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z'),
+    fleet: navGlyph('M5.5 20a3.5 3.5 0 100-7 3.5 3.5 0 000 7zm13 0a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM15 6h-3l-2.5 5.5H5.5M12 16.5V11l4-5h3.5'),
+    locations: navGlyph('M17.657 16.657L13.414 20.9a2 2 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0zM15 11a3 3 0 11-6 0 3 3 0 016 0z'),
+    transactions: navGlyph('M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z'),
+    settlements: navGlyph('M3 21h18M3 10h18M5 6l7-3 7 3M4 10v11m16-11v11M8 14v3m4-3v3m4-3v3'),
+    offers: navGlyph('M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z'),
+    enquiries: navGlyph('M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z'),
+    applications: navGlyph('M21 13.255A23.931 23.931 0 0112 15c-3.183 0-6.22-.62-9-1.745M16 6V4a2 2 0 00-2-2h-4a2 2 0 00-2 2v2m4 6h.01M5 20h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z'),
+    reviews: navGlyph('M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z'),
+    users: navGlyph('M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z'),
+    employees: navGlyph('M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z'),
+    content: navGlyph('M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z'),
+    settings: navGlyph('M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065zM15 12a3 3 0 11-6 0 3 3 0 016 0z'),
+};
+
+const NAV_GROUPS: { title: string; items: { id: AdminPanel; label: string }[] }[] = [
+    { title: 'Overview', items: [{ id: 'dashboard', label: 'Dashboard' }, { id: 'reports', label: 'Analytics & Reports' }] },
+    { title: 'Fleet & Rentals', items: [{ id: 'bookings', label: 'Bookings' }, { id: 'fleet', label: 'Bike Fleet' }, { id: 'locations', label: 'Pickup Hubs' }] },
+    { title: 'Finance', items: [{ id: 'transactions', label: 'Transactions' }, { id: 'settlements', label: 'Settlements' }] },
+    { title: 'Customers', items: [{ id: 'enquiries', label: 'Enquiries' }, { id: 'reviews', label: 'Reviews' }, { id: 'offers', label: 'Promotions' }, { id: 'applications', label: 'Partner Applications' }] },
+    { title: 'Administration', items: [{ id: 'users', label: 'Admin Users' }, { id: 'employees', label: 'Employees' }, { id: 'content', label: 'Website Content' }, { id: 'settings', label: 'Site Settings' }] },
+];
+
+const PANEL_LABEL: Record<AdminPanel, string> = NAV_GROUPS.flatMap(g => g.items).reduce((acc, i) => ({ ...acc, [i.id]: i.label }), {} as Record<AdminPanel, string>);
+const PANEL_GROUP: Record<AdminPanel, string> = NAV_GROUPS.reduce((acc, g) => { g.items.forEach(i => { acc[i.id] = g.title; }); return acc; }, {} as Record<AdminPanel, string>);
+
+/* ================================================================ Shell */
+
 const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
     const { user, onLogout, reviews, setReviews, bikes, setBikes, locations, setLocations, offers, setOffers, enquiries, setEnquiries, transactions, setTransactions, employees, setEmployees, siteContent, setSiteContent, adminUsers, setAdminUsers, applications, setApplications, bikeUnits, setBikeUnits } = props;
 
-    // Restore active panel from localStorage or default to 'dashboard'
     const [activePanel, setActivePanel] = useState<AdminPanel>(() => {
-        const saved = localStorage.getItem('adminActivePanel');
-        return (saved as AdminPanel) || 'dashboard';
+        const saved = localStorage.getItem('adminActivePanel') as AdminPanel | null;
+        return saved && saved in PANEL_LABEL ? saved : 'dashboard';
     });
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
     const [isRefreshing, setIsRefreshing] = useState(false);
-    const [searchQuery, setSearchQuery] = useState('');
+    const [lastSynced, setLastSynced] = useState<Date | null>(null);
+    const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
 
-    // Save active panel to localStorage whenever it changes
     useEffect(() => {
         localStorage.setItem('adminActivePanel', activePanel);
     }, [activePanel]);
 
-    // Refresh data function
     const refreshData = async () => {
         setIsRefreshing(true);
         try {
-            const [bikesData, offersData, enquiriesData, reviewsData, employeesData, applicationsData, transactionsData, unitsData] = await Promise.all([
+            const [bikesData, offersData, enquiriesData, reviewsData, employeesData, applicationsData, transactionsData, unitsData, locationsData] = await Promise.all([
                 api.admin.getBikes(),
                 api.admin.getOffers(),
                 api.admin.getEnquiries(),
@@ -71,7 +110,8 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
                 api.admin.getEmployees(),
                 api.admin.getApplications(),
                 api.admin.getTransactions(),
-                api.admin.getBikeUnits()
+                api.admin.getBikeUnits(),
+                api.admin.getLocations()
             ]);
 
             setBikes(bikesData);
@@ -82,6 +122,8 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
             setApplications(applicationsData);
             setTransactions(transactionsData);
             setBikeUnits(unitsData);
+            setLocations(locationsData);
+            setLastSynced(new Date());
         } catch (error) {
             console.error('Error refreshing data:', error);
         } finally {
@@ -89,7 +131,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
         }
     };
 
-    // Realtime Supabase Database Subscriptions
+    // Realtime Supabase subscriptions
     useEffect(() => {
         const channel = supabase
             .channel('admin-realtime-channel')
@@ -99,6 +141,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
             .on('postgres_changes', { event: '*', schema: 'public', table: 'enquiries' }, () => refreshData())
             .on('postgres_changes', { event: '*', schema: 'public', table: 'reviews' }, () => refreshData())
             .on('postgres_changes', { event: '*', schema: 'public', table: 'partner_applications' }, () => refreshData())
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'pickup_locations' }, () => refreshData())
             .subscribe();
 
         return () => {
@@ -112,182 +155,16 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
         return () => clearInterval(interval);
     }, []);
 
-    // Refresh data on manual browser refresh (page load)
+    // Initial load
     useEffect(() => {
         refreshData();
     }, []);
 
-    // Distinct Modern Vector Icons for Flexy Design System
-    const navGroups = [
-        {
-            title: 'DASHBOARDS',
-            items: [
-                { 
-                    id: 'dashboard', 
-                    label: 'Overview', 
-                    icon: (
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <rect x="3" y="3" width="7" height="7" rx="2" strokeWidth="2" />
-                            <rect x="14" y="3" width="7" height="7" rx="2" strokeWidth="2" />
-                            <rect x="14" y="14" width="7" height="7" rx="2" strokeWidth="2" />
-                            <rect x="3" y="14" width="7" height="7" rx="2" strokeWidth="2" />
-                        </svg>
-                    )
-                },
-                { 
-                    id: 'reports', 
-                    label: 'Analytics & Reports', 
-                    icon: (
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-                        </svg>
-                    )
-                },
-            ]
-        },
-        {
-            title: 'FLEET & RENTALS',
-            items: [
-                { 
-                    id: 'bookings', 
-                    label: 'All Bookings', 
-                    icon: (
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                        </svg>
-                    )
-                },
-                { 
-                    id: 'fleet', 
-                    label: 'Bike Fleet', 
-                    icon: (
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <circle cx="5.5" cy="17.5" r="3.5" strokeWidth="2" />
-                            <circle cx="18.5" cy="17.5" r="3.5" strokeWidth="2" />
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 6h-3l-2.5 5.5H5.5M12 17.5V11l4-5h3.5" />
-                        </svg>
-                    )
-                },
-                { 
-                    id: 'locations', 
-                    label: 'Pickup Hubs', 
-                    icon: (
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
-                        </svg>
-                    )
-                },
-            ]
-        },
-        {
-            title: 'FINANCE',
-            items: [
-                { 
-                    id: 'transactions', 
-                    label: 'Transactions', 
-                    icon: (
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <rect x="2" y="5" width="20" height="14" rx="3" strokeWidth="2" />
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2 10h20M6 15h4" />
-                        </svg>
-                    )
-                },
-                { 
-                    id: 'settlements', 
-                    label: 'Settlements', 
-                    icon: (
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
-                        </svg>
-                    )
-                },
-            ]
-        },
-        {
-            title: 'CUSTOMERS & ENGAGEMENT',
-            items: [
-                { 
-                    id: 'offers', 
-                    label: 'Promotions & Coupons', 
-                    icon: (
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
-                        </svg>
-                    )
-                },
-                { 
-                    id: 'enquiries', 
-                    label: 'Customer Enquiries', 
-                    icon: (
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
-                        </svg>
-                    )
-                },
-                { 
-                    id: 'applications', 
-                    label: 'Partner Applications', 
-                    icon: (
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                    )
-                },
-                { 
-                    id: 'reviews', 
-                    label: 'Customer Reviews', 
-                    icon: (
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
-                        </svg>
-                    )
-                },
-            ]
-        },
-        {
-            title: 'SYSTEM & SETTINGS',
-            items: [
-                { 
-                    id: 'users', 
-                    label: 'Admin Roles & Users', 
-                    icon: (
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12a4 4 0 100-8 4 4 0 000 8zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4zm9-2a3 3 0 100-6 3 3 0 000 6zm0 2c-.67 0-1.35.08-2 .24 1.25.9 2 2.15 2 3.76v2h6v-2c0-2.2-3.8-4-6-4z" />
-                        </svg>
-                    )
-                },
-                { 
-                    id: 'employees', 
-                    label: 'Employee Directory', 
-                    icon: (
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V8a2 2 0 00-2-2h-5m-4 0V5a2 2 0 114 0v1m-4 0a2 2 0 104 0m-5 8a2 2 0 100-4 2 2 0 000 4zm0 0c1.306 0 2.417.835 2.83 2H9.17A3.001 3.001 0 0112 14z" />
-                        </svg>
-                    )
-                },
-                { 
-                    id: 'content', 
-                    label: 'Page Content', 
-                    icon: (
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                        </svg>
-                    )
-                },
-                { 
-                    id: 'settings', 
-                    label: 'Site Configuration', 
-                    icon: (
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                        </svg>
-                    )
-                },
-            ]
-        }
-    ];
+    const badgeCounts: Partial<Record<AdminPanel, number>> = {
+        enquiries: enquiries.filter(e => e.status === 'New').length,
+        reviews: reviews.filter(r => r.status === 'Pending').length,
+        applications: applications.filter(a => a.status === 'New').length,
+    };
 
     const handleNavClick = (panel: AdminPanel) => {
         setActivePanel(panel);
@@ -313,11 +190,12 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
             case 'dashboard':
             default:
                 return (
-                    <DashboardHomePanel 
-                        user={user} 
-                        setActivePanel={setActivePanel} 
-                        transactions={transactions} 
+                    <DashboardHomePanel
+                        user={user}
+                        setActivePanel={setActivePanel}
                         bikes={bikes}
+                        bikeUnits={bikeUnits}
+                        locations={locations}
                         enquiries={enquiries}
                         reviews={reviews}
                         applications={applications}
@@ -326,240 +204,177 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
         }
     };
 
-    const SidebarContent = () => (
-        <div className="flex flex-col h-full bg-white border-r border-[#EAEFF4] select-none transition-all duration-300">
-            {/* Brand Logo (Flexy Inspired Multi-colored Shape + Typography) */}
-            <div className={`border-b border-[#EAEFF4] flex items-center transition-all duration-300 ${isSidebarCollapsed ? 'p-4 justify-center' : 'p-5 justify-between'}`}>
-                <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-[#03C9D7] via-[#5D87FF] to-[#FA896B] flex items-center justify-center text-white shadow-[0_4px_14px_rgba(3,201,215,0.3)] shrink-0">
-                        <span className="font-black text-base tracking-tighter">RR</span>
+    const roleName = user.role?.name || 'Administrator';
+
+    const SidebarContent = ({ collapsed }: { collapsed: boolean }) => (
+        <div className="flex flex-col h-full bg-white border-r border-slate-200/80 select-none">
+            {/* Brand */}
+            <div className={`h-16 flex items-center border-b border-slate-100 ${collapsed ? 'justify-center px-3' : 'justify-between px-5'}`}>
+                <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-white flex items-center justify-center ring-1 ring-slate-200 p-1 shrink-0">
+                        <img src="/logo-mark.png" alt="RoAd RoBo's" width={32} height={32} className="w-full h-full object-contain" />
                     </div>
-                    {!isSidebarCollapsed && (
-                        <div className="transition-opacity duration-200">
-                            <h1 className="text-lg font-extrabold tracking-tight text-[#2A3547] leading-none">
-                                RoAd <span className="text-[#03C9D7]">RoBo's</span>
-                            </h1>
-                            <span className="text-[10px] font-bold uppercase tracking-widest text-[#7C8FAC] mt-0.5 block">
-                                React Dashboard
-                            </span>
+                    {!collapsed && (
+                        <div className="min-w-0">
+                            <p className="font-heading text-[15px] font-bold tracking-tight text-slate-900 leading-tight truncate">
+                                RoAd <span className="text-brand">RoBo's</span>
+                            </p>
+                            <p className="text-[11px] font-medium text-slate-500 leading-tight">Admin Console</p>
                         </div>
                     )}
                 </div>
-
-                {!isSidebarCollapsed && (
-                    <button
-                        onClick={() => setIsSidebarCollapsed(true)}
-                        className="hidden lg:flex p-1.5 rounded-xl text-[#7C8FAC] hover:text-[#2A3547] hover:bg-[#F4F7FB] transition-colors"
-                        title="Collapse Sidebar"
-                    >
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
-                        </svg>
-                    </button>
+                {!collapsed && (
+                    <IconButton label="Collapse sidebar" onClick={() => setIsSidebarCollapsed(true)} className="hidden lg:inline-flex">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 19l-7-7 7-7m8 14l-7-7 7-7" /></svg>
+                    </IconButton>
                 )}
             </div>
 
-            {/* Navigation Groups */}
-            <nav className="flex-1 p-3 overflow-y-auto space-y-5 custom-scrollbar">
-                {navGroups.map((group, groupIdx) => (
-                    <div key={groupIdx} className="space-y-1">
-                        {!isSidebarCollapsed ? (
-                            <p className="px-3 text-[10px] font-extrabold uppercase tracking-wider text-[#7C8FAC] mb-1.5">
-                                {group.title}
-                            </p>
-                        ) : (
-                            <div className="h-px bg-[#EAEFF4] my-2 mx-2"></div>
-                        )}
-                        {group.items.map(item => {
-                            const isActive = activePanel === item.id;
-                            return (
-                                <button
-                                    key={item.id}
-                                    onClick={() => handleNavClick(item.id as AdminPanel)}
-                                    title={isSidebarCollapsed ? item.label : undefined}
-                                    className={`w-full flex items-center transition-all duration-200 ${
-                                        isSidebarCollapsed 
-                                            ? 'justify-center p-3 rounded-2xl' 
-                                            : 'gap-3.5 px-3.5 py-2.5 rounded-2xl text-xs font-bold'
-                                    } ${
-                                        isActive
-                                            ? 'bg-[#03C9D7] text-white shadow-[0_6px_18px_rgba(3,201,215,0.35)] scale-[1.02]'
-                                            : 'text-[#5A6A85] hover:bg-[#F4F7FB] hover:text-[#03C9D7]'
-                                    }`}
-                                >
-                                    <div className={`shrink-0 ${isActive ? 'text-white' : 'text-[#7C8FAC]'}`}>
-                                        {item.icon}
-                                    </div>
-                                    {!isSidebarCollapsed && (
-                                        <span className="truncate">{item.label}</span>
-                                    )}
-                                </button>
-                            );
-                        })}
+            {/* Navigation */}
+            <nav className="flex-1 overflow-y-auto custom-scrollbar px-3 py-4 space-y-5" aria-label="Admin navigation">
+                {NAV_GROUPS.map(group => (
+                    <div key={group.title}>
+                        {collapsed
+                            ? <div className="h-px bg-slate-100 mx-2 mb-2" />
+                            : <p className="px-3 mb-1.5 text-[11px] font-semibold text-slate-400">{group.title}</p>}
+                        <div className="space-y-0.5">
+                            {group.items.map(item => {
+                                const isActive = activePanel === item.id;
+                                const count = badgeCounts[item.id] || 0;
+                                return (
+                                    <button
+                                        key={item.id}
+                                        onClick={() => handleNavClick(item.id)}
+                                        title={collapsed ? item.label : undefined}
+                                        aria-current={isActive ? 'page' : undefined}
+                                        className={`group relative w-full flex items-center rounded-xl transition-colors ${collapsed ? 'justify-center h-10' : 'gap-3 px-3 h-10'} ${isActive
+                                            ? 'bg-brand/[0.07] text-brand'
+                                            : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}
+                                    >
+                                        {isActive && <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-brand" />}
+                                        <span className={`shrink-0 ${isActive ? 'text-brand' : 'text-slate-400 group-hover:text-slate-600'}`}>{NAV_ICONS[item.id]}</span>
+                                        {!collapsed && <span className={`flex-1 text-left text-[13.5px] truncate ${isActive ? 'font-semibold' : 'font-medium'}`}>{item.label}</span>}
+                                        {count > 0 && (collapsed
+                                            ? <span className="absolute top-1.5 right-2 w-2 h-2 rounded-full bg-amber-500 ring-2 ring-white" />
+                                            : <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-semibold flex items-center justify-center tabular-nums">{count}</span>)}
+                                    </button>
+                                );
+                            })}
+                        </div>
                     </div>
                 ))}
             </nav>
-            {/* User Profile & Logout Bottom Card */}
-            <div className={`border-t border-[#EAEFF4] bg-[#F8FAFC] transition-all duration-300 ${isSidebarCollapsed ? 'p-3 text-center' : 'p-4'}`}>
-                {!isSidebarCollapsed ? (
+
+            {/* Account */}
+            <div className={`border-t border-slate-100 ${collapsed ? 'p-3 flex flex-col items-center gap-2' : 'p-4'}`}>
+                {collapsed ? (
                     <>
-                        <div className="flex items-center gap-3 mb-3 p-2.5 rounded-2xl bg-white border border-[#EAEFF4] shadow-2xs">
-                            <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-[#FA896B] to-[#FFAE1F] flex items-center justify-center text-white font-extrabold text-sm shadow-xs shrink-0">
-                                {user.name.charAt(0).toUpperCase()}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                                <p className="text-xs font-bold text-[#2A3547] truncate">{user.name}</p>
-                                <p className="text-[10px] text-[#03C9D7] font-bold truncate">{user.role?.name || 'Administrator'}</p>
-                            </div>
-                        </div>
-                        <button
-                            onClick={onLogout}
-                            className="w-full flex items-center justify-center gap-2 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold py-2.5 rounded-2xl text-xs transition-all duration-150"
-                        >
-                            <LogoutIcon className="w-4 h-4" /> Sign Out
-                        </button>
+                        <span title={`${user.name} · ${roleName}`}><Avatar name={user.name} size="sm" /></span>
+                        <IconButton label="Sign out" tone="danger" onClick={onLogout}><LogoutIcon /></IconButton>
                     </>
                 ) : (
-                    <div className="flex flex-col items-center gap-2">
-                        <div 
-                            title={`${user.name} (${user.role?.name || 'Admin'})`}
-                            className="w-10 h-10 rounded-full bg-gradient-to-tr from-[#FA896B] to-[#FFAE1F] flex items-center justify-center text-white font-extrabold text-sm shadow-xs cursor-pointer"
-                        >
-                            {user.name.charAt(0).toUpperCase()}
+                    <div className="flex items-center gap-3">
+                        <Avatar name={user.name} size="sm" />
+                        <div className="flex-1 min-w-0">
+                            <p className="text-[13px] font-semibold text-slate-900 truncate">{user.name}</p>
+                            <p className="text-xs text-slate-500 truncate">{roleName}</p>
                         </div>
-                        <button
-                            onClick={onLogout}
-                            title="Sign Out"
-                            className="p-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 transition-colors"
-                        >
-                            <LogoutIcon className="w-4 h-4" />
-                        </button>
+                        <IconButton label="Sign out" tone="danger" onClick={onLogout}><LogoutIcon /></IconButton>
                     </div>
                 )}
             </div>
         </div>
     );
 
+    const newEnquiries = badgeCounts.enquiries || 0;
+
     return (
-        <div className="flex min-h-screen bg-[#F4F7FB] text-[#2A3547] admin-zoom-container">
-            {/* Shrinkable Desktop Sidebar */}
-            <aside className={`hidden lg:flex flex-col fixed inset-y-0 left-0 z-30 shadow-xs transition-all duration-300 ${isSidebarCollapsed ? 'w-20' : 'w-72'}`}>
-                <SidebarContent />
+        <div className="flex min-h-screen bg-[#F6F7F5] text-slate-800 admin-zoom-container">
+            {/* Desktop sidebar */}
+            <aside className={`hidden lg:flex flex-col fixed inset-y-0 left-0 z-30 transition-all duration-300 ${isSidebarCollapsed ? 'w-20' : 'w-64'}`}>
+                <SidebarContent collapsed={isSidebarCollapsed} />
             </aside>
 
-            {/* Mobile Sidebar Modal Drawer */}
+            {/* Mobile drawer */}
             <div className={`fixed inset-0 z-50 lg:hidden ${isSidebarOpen ? 'block' : 'hidden'}`}>
-                <div className="fixed inset-0 bg-black/50 backdrop-blur-xs transition-opacity" onClick={() => setIsSidebarOpen(false)}></div>
-                <aside className={`fixed top-0 left-0 h-full w-72 bg-white flex flex-col transition-transform duration-300 ease-in-out shadow-2xl ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
-                    <SidebarContent />
+                <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-[2px]" onClick={() => setIsSidebarOpen(false)} />
+                <aside className="fixed top-0 left-0 h-full w-72 shadow-2xl">
+                    <SidebarContent collapsed={false} />
                 </aside>
             </div>
 
-            {/* Main Content Area dynamically adjusting padding when sidebar collapses */}
-            <div className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ${isSidebarCollapsed ? 'lg:pl-20' : 'lg:pl-72'}`}>
-                {/* Top App Header Bar */}
-                <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-[#EAEFF4] px-4 sm:px-8 py-3 flex items-center justify-between gap-4 shadow-2xs">
-                    <div className="flex items-center gap-4">
-                        {/* Hamburger toggle: Shrink/Expand on Desktop, Open Drawer on Mobile */}
-                        <button
+            <div className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ${isSidebarCollapsed ? 'lg:pl-20' : 'lg:pl-64'}`}>
+                {/* Top bar */}
+                <header className="sticky top-0 z-20 h-16 bg-white/90 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-3 min-w-0">
+                        <IconButton
+                            label={isSidebarCollapsed ? 'Expand sidebar' : 'Toggle navigation'}
                             onClick={() => {
-                                if (window.innerWidth >= 1024) {
-                                    setIsSidebarCollapsed(!isSidebarCollapsed);
-                                } else {
-                                    setIsSidebarOpen(true);
-                                }
+                                if (window.innerWidth >= 1024) setIsSidebarCollapsed(!isSidebarCollapsed);
+                                else setIsSidebarOpen(true);
                             }}
-                            className="p-2 rounded-xl text-[#7C8FAC] hover:text-[#2A3547] hover:bg-[#F4F7FB] transition-colors"
-                            aria-label="Toggle navigation menu"
-                            title={isSidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
                         >
-                            <MenuAlt2Icon className="w-5 h-5" />
-                        </button>
-
-                        
-                        {/* Global Search Bar (Flexy style) */}
-                        <div className="relative hidden sm:block">
-                            <input
-                                type="text"
-                                placeholder="Search bookings, bikes, customers..."
-                                value={searchQuery}
-                                onChange={(e) => setSearchQuery(e.target.value)}
-                                className="w-64 md:w-80 pl-10 pr-4 py-2.5 text-xs font-semibold bg-[#F4F7FB] border border-transparent rounded-full focus:bg-white focus:border-[#03C9D7] focus:outline-none focus:ring-3 focus:ring-[#03C9D7]/15 transition-all text-[#2A3547] placeholder-[#7C8FAC]"
-                            />
-                            <svg className="w-4 h-4 text-[#7C8FAC] absolute left-3.5 top-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                            </svg>
+                            <MenuAlt2Icon />
+                        </IconButton>
+                        <div className="min-w-0">
+                            <p className="text-[11px] font-medium text-slate-400 leading-tight">{PANEL_GROUP[activePanel]}</p>
+                            <p className="text-[15px] font-semibold text-slate-900 leading-tight truncate">{PANEL_LABEL[activePanel]}</p>
                         </div>
                     </div>
 
-                    {/* Right Header Action Icons & User Dropdown */}
-                    <div className="flex items-center gap-3">
-                        {/* Quick Cart / Booking indicator */}
-                        <button 
-                            onClick={() => setActivePanel('bookings')}
-                            title="Active Bookings" 
-                            className="relative p-2 rounded-full text-[#7C8FAC] hover:text-[#2A3547] hover:bg-[#F4F7FB] transition-colors"
-                        >
-                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
-                            </svg>
-                            <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[#03C9D7]"></span>
-                        </button>
-
-                        {/* Chat / Enquiries indicator */}
-                        <button 
-                            onClick={() => setActivePanel('enquiries')}
-                            title="Customer Enquiries" 
-                            className="relative p-2 rounded-full text-[#7C8FAC] hover:text-[#2A3547] hover:bg-[#F4F7FB] transition-colors"
-                        >
-                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-                            </svg>
-                            <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[#5D87FF]"></span>
-                        </button>
-
-                        {/* Notifications Bell */}
-                        <button 
-                            onClick={() => setActivePanel('reports')}
-                            title="Audit Notifications" 
-                            className="relative p-2 rounded-full text-[#7C8FAC] hover:text-[#2A3547] hover:bg-[#F4F7FB] transition-colors"
-                        >
-                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-                            </svg>
-                            <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[#FA896B] animate-pulse"></span>
-                        </button>
-
-                        {/* Sync Data Button */}
+                    <div className="flex items-center gap-1.5 sm:gap-3">
+                        <span className="hidden md:inline-flex items-center gap-2 text-xs text-slate-500">
+                            <span className="relative flex w-2 h-2">
+                                <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60 animate-ping" />
+                                <span className="relative inline-flex w-2 h-2 rounded-full bg-emerald-500" />
+                            </span>
+                            {lastSynced ? `Live · updated ${lastSynced.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : 'Connecting…'}
+                        </span>
+                        <IconButton label="Refresh data" onClick={refreshData} disabled={isRefreshing}>
+                            <span className={isRefreshing ? 'animate-spin' : ''}><RefreshGlyph /></span>
+                        </IconButton>
                         <button
-                            onClick={refreshData}
-                            disabled={isRefreshing}
-                            title="Sync Data"
-                            className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#5A6A85] bg-[#F4F7FB] hover:bg-slate-200/70 rounded-full transition-all border border-[#EAEFF4]"
+                            onClick={() => setActivePanel('enquiries')}
+                            title={newEnquiries ? `${newEnquiries} new enquiries` : 'Enquiries'}
+                            aria-label="Enquiries"
+                            className="relative inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:text-brand hover:bg-brand/[0.07] transition-colors"
                         >
-                            <svg className={`w-3.5 h-3.5 text-[#03C9D7] ${isRefreshing ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                            </svg>
-                            <span>{isRefreshing ? 'Syncing...' : 'Sync'}</span>
+                            <ChatGlyph />
+                            {newEnquiries > 0 && <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center">{newEnquiries}</span>}
                         </button>
 
-                        {/* User Profile Chip "Hi, {name} ⌄" */}
-                        <div className="flex items-center gap-2 pl-2 border-l border-[#EAEFF4]">
-                            <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-[#03C9D7] to-[#5D87FF] text-white font-black flex items-center justify-center text-xs shadow-xs">
-                                {user.name.charAt(0).toUpperCase()}
-                            </div>
-                            <div className="hidden sm:flex items-center gap-1">
-                                <span className="text-xs font-bold text-[#2A3547]">Hi, {user.name}</span>
-                                <svg className="w-3.5 h-3.5 text-[#7C8FAC]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                                </svg>
-                            </div>
+                        <div className="relative pl-2 sm:pl-3 border-l border-slate-200">
+                            <button
+                                onClick={() => setIsUserMenuOpen(o => !o)}
+                                className="flex items-center gap-2.5 rounded-xl p-1 pr-2 hover:bg-slate-50 transition-colors"
+                                aria-haspopup="menu"
+                                aria-expanded={isUserMenuOpen}
+                            >
+                                <Avatar name={user.name} size="sm" />
+                                <span className="hidden sm:block text-left">
+                                    <span className="block text-[13px] font-semibold text-slate-900 leading-tight">{user.name}</span>
+                                    <span className="block text-[11px] text-slate-500 leading-tight">{roleName}</span>
+                                </span>
+                                <svg className="hidden sm:block w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
+                            </button>
+                            {isUserMenuOpen && (
+                                <>
+                                    <div className="fixed inset-0 z-10" onClick={() => setIsUserMenuOpen(false)} />
+                                    <div role="menu" className="absolute right-0 mt-2 w-56 z-20 bg-white rounded-xl border border-slate-200 shadow-lg py-1.5">
+                                        <div className="px-3.5 py-2 border-b border-slate-100 mb-1">
+                                            <p className="text-[13px] font-semibold text-slate-900 truncate">{user.name}</p>
+                                            <p className="text-xs text-slate-500 truncate">{user.email}</p>
+                                        </div>
+                                        <button role="menuitem" onClick={() => { setIsUserMenuOpen(false); setActivePanel('settings'); }} className="w-full text-left px-3.5 py-2 text-[13px] text-slate-700 hover:bg-slate-50">Site settings</button>
+                                        <button role="menuitem" onClick={onLogout} className="w-full text-left px-3.5 py-2 text-[13px] text-rose-600 hover:bg-rose-50 flex items-center gap-2"><LogoutIcon className="w-4 h-4" /> Sign out</button>
+                                    </div>
+                                </>
+                            )}
                         </div>
                     </div>
                 </header>
 
-                {/* Main Content Body */}
-                <main className="flex-1 p-4 sm:p-6 lg:p-8">
+                <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 lg:py-8 w-full max-w-[1600px] mx-auto">
                     {renderPanel()}
                 </main>
             </div>
@@ -567,405 +382,328 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
     );
 };
 
+/* ================================================================ Dashboard */
 
-// --- Dashboard Overview Panel (Flexy Layout Identical Match with Real-time DB Data) ---
+const statusToneForUnit = (status: string): { tone: Tone; label: string; bar: string } => {
+    const s = (status || '').toLowerCase();
+    if (s === 'ready') return { tone: 'success', label: 'Ready', bar: 'bg-emerald-500' };
+    if (s === 'rented') return { tone: 'brand', label: 'On rent', bar: 'bg-brand' };
+    if (s.includes('service')) return { tone: 'warning', label: 'In service', bar: 'bg-amber-400' };
+    return { tone: 'neutral', label: status || 'Other', bar: 'bg-slate-300' };
+};
+
+const greeting = () => {
+    const h = new Date().getHours();
+    return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+};
 
 const DashboardHomePanel: React.FC<{
     user: AdminUser;
     setActivePanel: (panel: AdminPanel) => void;
-    transactions: Transaction[];
     bikes: Bike[];
-    enquiries?: Enquiry[];
-    reviews?: Review[];
-    applications?: Application[];
-}> = ({ user, setActivePanel, transactions, bikes, enquiries = [], reviews = [], applications = [] }) => {
-    const [stats, setStats] = useState({
-        totalBookings: 0,
-        totalRevenue: 0,
-        fleetUtilization: 0,
-        newPartners: 0,
-        pendingEnquiries: 0,
-        pendingReviews: 0,
-        bikeCount: 0
-    });
-    const [loading, setLoading] = useState(true);
+    bikeUnits: BikeUnit[];
+    locations: PickupLocation[];
+    enquiries: Enquiry[];
+    reviews: Review[];
+    applications: Application[];
+}> = ({ user, setActivePanel, bikes, bikeUnits, locations, enquiries, reviews, applications }) => {
+    const [stats, setStats] = useState({ totalBookings: 0, totalRevenue: 0 });
+    const [bookings, setBookings] = useState<AdminBooking[]>([]);
+    const [loadingBookings, setLoadingBookings] = useState(true);
+    const [scheduleTab, setScheduleTab] = useState<'pickups' | 'returns'>('pickups');
 
-    const [filterParams, setFilterParams] = useState<FilterParams>(() => {
-        const today = new Date();
-        return {
-            year: today.getFullYear(),
-            month: today.getMonth() + 1
-        };
-    });
+    const now = new Date();
+    const monthLabel = now.toLocaleString('en-IN', { month: 'long' });
 
+    // Month-to-date KPIs (cash bookings + Razorpay settlements, as computed by the API)
     useEffect(() => {
-        setLoading(true);
-        api.admin.getDashboardStats(filterParams)
-            .then((data) => {
-                if (data) {
-                    setStats(data);
-                }
-            })
-            .catch(console.error)
-            .finally(() => {
-                setTimeout(() => setLoading(false), 250);
-            });
-    }, [filterParams]);
-
-    // Live Real-Time Aggregations
-    const liveRevenue = useMemo(() => {
-        const paidTxns = transactions.filter(t => t.status === 'Paid');
-        const paidSum = paidTxns.reduce((sum, t) => sum + (t.amount || 0), 0);
-        return paidSum > 0 ? paidSum : (stats.totalRevenue || 0);
-    }, [transactions, stats.totalRevenue]);
-
-    const liveBookingsCount = useMemo(() => {
-        return stats.totalBookings || transactions.length || 0;
-    }, [transactions, stats.totalBookings]);
-
-    const liveFleetUtilization = useMemo(() => {
-        if (bikes.length === 0) return stats.fleetUtilization || 0;
-        const active = bikes.filter(b => b.availability !== 'Available').length;
-        return Math.round((active / bikes.length) * 100) || stats.fleetUtilization || 0;
-    }, [bikes, stats.fleetUtilization]);
-
-    // Live Real-Time Monthly Sales Overview
-    const salesOverviewData = useMemo(() => {
-        const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-        const now = new Date();
-        const currentYear = now.getFullYear();
-        const currentMonth = now.getMonth();
-
-        // 6 months sliding window ending at current month
-        const displayMonths: { month: string; monthIndex: number; year: number }[] = [];
-        for (let i = 5; i >= 0; i--) {
-            const d = new Date(currentYear, currentMonth - i, 1);
-            displayMonths.push({
-                month: monthNames[d.getMonth()],
-                monthIndex: d.getMonth(),
-                year: d.getFullYear()
-            });
-        }
-
-        const monthCounts: Record<string, number> = {};
-        const monthRevs: Record<string, number> = {};
-
-        transactions.forEach(t => {
-            if (!t.date) return;
-            const d = new Date(t.date);
-            const key = `${d.getFullYear()}-${d.getMonth()}`;
-            monthCounts[key] = (monthCounts[key] || 0) + 1;
-            if (t.status === 'Paid') {
-                monthRevs[key] = (monthRevs[key] || 0) + (t.amount || 0);
-            }
-        });
-
-        return displayMonths.map(({ month, monthIndex, year }) => {
-            const key = `${year}-${monthIndex}`;
-            return {
-                month,
-                revenue: monthRevs[key] || 0,
-                bookings: monthCounts[key] || 0
-            };
-        });
-    }, [transactions]);
-
-    // Semi-circular gauge data for Total Sales
-    const totalSalesGaugeData = useMemo(() => {
-        const pct = Math.min(100, Math.max(0, liveFleetUtilization));
-        return [
-            { name: 'Completed', value: pct || 0, color: '#03C9D7' },
-            { name: 'Remaining', value: Math.max(0, 100 - pct), color: '#EAEFF4' },
-        ];
-    }, [liveFleetUtilization]);
-
-    // Live Real-Time Product Performance Rows
-    const productPerformanceRows = useMemo(() => {
-        if (!transactions || transactions.length === 0) {
-            return [];
-        }
-
-        const bgColors = [
-            'from-amber-400 to-orange-500',
-            'from-blue-500 to-indigo-600',
-            'from-cyan-400 to-teal-500',
-            'from-rose-400 to-pink-500',
-            'from-emerald-400 to-teal-600'
-        ];
-
-        return transactions.slice(0, 5).map((txn, idx) => {
-            const initials = (txn.customerName || 'Customer').split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase() || 'CU';
-            const priority = txn.status === 'Paid' ? 'Paid' : txn.status === 'Pending' ? 'Pending' : 'Failed';
-            const priorityColor = txn.status === 'Paid' 
-                ? 'bg-[#03C9D7]/15 text-[#03C9D7]' 
-                : txn.status === 'Pending' 
-                ? 'bg-[#FFAE1F]/15 text-[#FFAE1F]' 
-                : 'bg-[#FA896B]/15 text-[#FA896B]';
-
-            return {
-                avatar: initials,
-                avatarBg: bgColors[idx % bgColors.length],
-                name: txn.customerName || 'Customer',
-                role: txn.bookingId || `ID: #${(txn.id || '').slice(0, 8)}`,
-                project: txn.payment_method === 'cash' ? 'Cash Hub Rental' : 'Online Razorpay',
-                priority: priority,
-                priorityColor: priorityColor,
-                budget: `₹${(txn.amount || 0).toLocaleString()}`
-            };
-        });
-    }, [transactions]);
-
-    const currentPeriodLabel = useMemo(() => {
-        return new Date().toLocaleString('default', { month: 'long', year: 'numeric' });
+        api.admin.getDashboardStats({ year: now.getFullYear(), month: now.getMonth() + 1 })
+            .then((data: any) => { if (data) setStats({ totalBookings: data.totalBookings || 0, totalRevenue: data.totalRevenue || 0 }); })
+            .catch(console.error);
     }, []);
+
+    // Bookings from the last 6 months power the live operational widgets
+    useEffect(() => {
+        let cancelled = false;
+        const load = async () => {
+            const since = new Date(now.getFullYear(), now.getMonth() - 5, 1).toISOString();
+            const { data, error } = await supabase
+                .from('bookings')
+                .select('*')
+                .gte('created_at', since)
+                .order('created_at', { ascending: false })
+                .limit(1000);
+            if (cancelled) return;
+            if (error) console.error('Overview bookings fetch failed:', error);
+            setBookings((data || []).map(normaliseBooking));
+            setLoadingBookings(false);
+        };
+        load();
+        const interval = setInterval(load, 30000);
+        return () => { cancelled = true; clearInterval(interval); };
+    }, []);
+
+    const ops = useMemo(() => {
+        const t = new Date();
+        const todayKey = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+        const live = bookings.filter(b => (b.status || '').toLowerCase() !== 'cancelled');
+        const active = live.filter(b => {
+            const { start, end } = bookingWindow(b);
+            return start && end && start <= t && t < end;
+        });
+        const pickupsToday = live.filter(b => b.pickup_date === todayKey).sort((a, b) => (a.pickup_time || '').localeCompare(b.pickup_time || ''));
+        const returnsToday = live.filter(b => b.drop_date === todayKey).sort((a, b) => (a.drop_time || '').localeCompare(b.drop_time || ''));
+        const unpaid = live.filter(b => !isPaidStatus(b.payment_status));
+        return { active, pickupsToday, returnsToday, unpaid, unpaidValue: unpaid.reduce((s, b) => s + b.total_fare, 0) };
+    }, [bookings]);
+
+    const revenueTrend = useMemo(() => {
+        const months: { key: string; month: string; revenue: number; bookings: number }[] = [];
+        for (let i = 5; i >= 0; i--) {
+            const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+            months.push({ key: `${d.getFullYear()}-${d.getMonth()}`, month: d.toLocaleString('en-IN', { month: 'short' }), revenue: 0, bookings: 0 });
+        }
+        const index = new Map(months.map((m, i) => [m.key, i]));
+        bookings.forEach(b => {
+            const d = new Date(b.created_at);
+            const i = index.get(`${d.getFullYear()}-${d.getMonth()}`);
+            if (i === undefined) return;
+            months[i].bookings += 1;
+            if (isPaidStatus(b.payment_status)) months[i].revenue += b.total_fare;
+        });
+        return months;
+    }, [bookings]);
+    const hasTrend = revenueTrend.some(m => m.revenue > 0 || m.bookings > 0);
+
+    const fleet = useMemo(() => {
+        const groups = new Map<string, { label: string; tone: Tone; bar: string; count: number }>();
+        bikeUnits.forEach(u => {
+            const meta = statusToneForUnit(u.status);
+            const g = groups.get(meta.label) || { ...meta, count: 0 };
+            g.count += 1;
+            groups.set(meta.label, g);
+        });
+        const order = ['Ready', 'On rent', 'In service'];
+        const list = [...groups.values()].sort((a, b) => (order.indexOf(a.label) + 1 || 99) - (order.indexOf(b.label) + 1 || 99));
+        const ready = groups.get('Ready')?.count || 0;
+        const rented = groups.get('On rent')?.count || 0;
+        return { list, total: bikeUnits.length, ready, rented };
+    }, [bikeUnits]);
+
+    const activeHubs = locations.filter(l => l.status === 'active' || l.status === 'busy' || l.status === 'Live').length;
+
+    const attention = [
+        { label: 'New enquiries', count: enquiries.filter(e => e.status === 'New').length, panel: 'enquiries' as AdminPanel, icon: <ChatGlyph />, tone: 'info' as Tone },
+        { label: 'Reviews awaiting approval', count: reviews.filter(r => r.status === 'Pending').length, panel: 'reviews' as AdminPanel, icon: <StarGlyph />, tone: 'warning' as Tone },
+        { label: 'New partner applications', count: applications.filter(a => a.status === 'New').length, panel: 'applications' as AdminPanel, icon: <BriefcaseGlyph />, tone: 'brand' as Tone },
+        { label: 'Unpaid bookings', count: ops.unpaid.length, detail: ops.unpaid.length ? `${formatINR(ops.unpaidValue)} outstanding` : undefined, panel: 'bookings' as AdminPanel, icon: <RupeeGlyph />, tone: 'danger' as Tone },
+    ];
+    const attentionTotal = attention.reduce((s, a) => s + a.count, 0);
+
+    const schedule = scheduleTab === 'pickups' ? ops.pickupsToday : ops.returnsToday;
 
     return (
         <div className="space-y-6">
-            {/* Top Row: Left (Welcome Banner + Earnings/Monthly Sales) and Right (Sales Overview Bar Chart) */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-                {/* Left Column (5 cols) */}
-                <div className="lg:col-span-5 flex flex-col gap-6">
-                    {/* Welcome Card with 3D Character Illustration */}
-                    <div className="rounded-3xl bg-white p-6 border border-[#EAEFF4] shadow-xs relative overflow-hidden flex items-center justify-between">
-                        <div className="space-y-1.5 z-10 max-w-[200px] sm:max-w-none">
-                            <h3 className="text-xl font-extrabold text-[#2A3547] tracking-tight">
-                                Hey {user.name},
-                            </h3>
-                            <p className="text-xs text-[#7C8FAC] font-medium">
-                                Download Latest Report
-                            </p>
-                            <div className="pt-2">
-                                <button
-                                    onClick={() => setActivePanel('reports')}
-                                    className="px-5 py-2 rounded-full text-xs font-bold text-white bg-[#03C9D7] hover:bg-[#02b3bf] shadow-[0_4px_14px_rgba(3,201,215,0.4)] transition-all"
-                                >
-                                    Download
-                                </button>
-                            </div>
-                        </div>
+            <PageHeader
+                title={`${greeting()}, ${user.name}`}
+                description={`${now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · here's what's happening across your fleet today.`}
+                actions={<>
+                    <Button variant="secondary" icon={<ChartGlyph />} onClick={() => setActivePanel('reports')}>Reports</Button>
+                    <Button icon={<CalendarGlyph />} onClick={() => setActivePanel('bookings')}>View bookings</Button>
+                </>}
+            />
 
-                        {/* Playful Stylized 3D Illustration */}
-                        <div className="relative w-36 h-28 flex items-center justify-center shrink-0">
-                            <div className="absolute w-28 h-28 rounded-full bg-gradient-to-tr from-amber-100 to-cyan-100 blur-lg opacity-70"></div>
-                            <div className="relative z-10 text-center">
-                                <div className="w-20 h-20 mx-auto rounded-2xl bg-gradient-to-tr from-[#03C9D7]/20 via-[#5D87FF]/20 to-[#FA896B]/20 flex items-center justify-center border border-white shadow-md">
-                                    <span className="text-4xl select-none">👩‍💻</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+            {/* KPIs */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                <StatCard label={`Revenue · ${monthLabel}`} value={formatINR(stats.totalRevenue)} hint="Paid cash bookings + online settlements" icon={<RupeeGlyph />} tone="brand" onClick={() => setActivePanel('reports')} />
+                <StatCard label={`Bookings · ${monthLabel}`} value={stats.totalBookings.toLocaleString('en-IN')} hint="Created this month" icon={<CalendarGlyph />} tone="info" onClick={() => setActivePanel('bookings')} />
+                <StatCard label="Active rentals" value={loadingBookings ? '—' : ops.active.length} hint={loadingBookings ? 'Loading…' : `${ops.returnsToday.length} due back today`} icon={<BoltGlyph />} tone="success" onClick={() => setActivePanel('bookings')} />
+                <StatCard
+                    label="Bikes ready to rent"
+                    value={fleet.total ? <>{fleet.ready}<span className="text-base font-semibold text-slate-400"> / {fleet.total}</span></> : 0}
+                    hint={fleet.total ? `${Math.round((fleet.rented / fleet.total) * 100)}% of units on rent now` : `${bikes.length} models · no units registered`}
+                    icon={<BikeGlyph />}
+                    tone="warning"
+                    onClick={() => setActivePanel('fleet')}
+                />
+            </div>
 
-                    {/* Middle 2 Metric Cards: Earnings (Coral) & Monthly Sales (White + Wave) */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                        {/* Earnings Card (Solid Coral #FA896B) */}
-                        <div className="rounded-3xl bg-[#FA896B] p-5 text-white shadow-[0_8px_20px_rgba(250,137,107,0.35)] flex flex-col justify-between relative overflow-hidden hover:-translate-y-0.5 transition-all">
-                            <div className="flex justify-between items-start">
-                                <span className="text-xs font-bold tracking-wider text-white/90">Earnings</span>
-                                <div className="w-8 h-8 rounded-full bg-white/20 backdrop-blur-xs flex items-center justify-center text-white font-extrabold text-sm shadow-inner">
-                                    ₹
-                                </div>
-                            </div>
-                            <div className="my-2">
-                                <h4 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-                                    ₹{liveRevenue.toLocaleString()}
-                                </h4>
-                            </div>
-                            <span className="text-[11px] text-white/80 font-medium">Monthly Revenue</span>
-                        </div>
-
-                        {/* Monthly Sales Card (Pure White with Sparkline Wave) */}
-                        <div className="rounded-3xl bg-white p-5 border border-[#EAEFF4] shadow-xs flex flex-col justify-between relative overflow-hidden hover:-translate-y-0.5 transition-all">
-                            <div className="flex justify-between items-start">
-                                <span className="text-xs font-bold tracking-wider text-[#7C8FAC]">Monthly Sales</span>
-                                <div className="w-8 h-8 rounded-full bg-[#03C9D7] text-white flex items-center justify-center text-xs shadow-xs">
-                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
-                                    </svg>
-                                </div>
-                            </div>
-                            <div className="my-1">
-                                <h4 className="text-2xl sm:text-3xl font-black tracking-tight text-[#2A3547]">
-                                    {liveBookingsCount.toLocaleString()}
-                                </h4>
-                            </div>
-                            {/* Smooth Cyan Sparkline Wave */}
-                            <div className="w-full h-9 -mx-1 mt-1">
-                                <svg className="w-full h-full" viewBox="0 0 120 36" preserveAspectRatio="none">
-                                    <path d="M0,32 Q30,5 60,22 T120,10 L120,36 L0,36 Z" fill="#03C9D7" fillOpacity="0.15" />
-                                    <path d="M0,32 Q30,5 60,22 T120,10" fill="none" stroke="#03C9D7" strokeWidth="2.5" strokeLinecap="round" />
-                                </svg>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                {/* Right Column (7 cols): Sales Overview Dual Bar Chart */}
-                <div className="lg:col-span-7">
-                    <div className="rounded-3xl bg-white p-6 border border-[#EAEFF4] shadow-xs h-full flex flex-col justify-between">
-                        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
-                            <div>
-                                <h3 className="text-lg font-extrabold text-[#2A3547]">Sales Overview</h3>
-                                <p className="text-xs text-[#7C8FAC]">Monthly performance breakdown</p>
-                            </div>
-                            <div className="flex items-center gap-4 text-xs font-bold">
-                                <span className="flex items-center gap-1.5 text-[#2A3547]">
-                                    <span className="w-2.5 h-2.5 rounded-full bg-[#03C9D7]"></span> Revenue (₹)
-                                </span>
-                                <span className="flex items-center gap-1.5 text-[#2A3547]">
-                                    <span className="w-2.5 h-2.5 rounded-full bg-[#FA896B]"></span> Bookings
-                                </span>
-                            </div>
-                        </div>
-
-                        <div className="h-64 sm:h-72 w-full pt-2">
+            {/* Trend + attention */}
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+                <Panel className="xl:col-span-8">
+                    <PanelHeader title="Paid booking value" description="Last 6 months, by booking date" actions={<Button variant="ghost" size="sm" onClick={() => setActivePanel('reports')}>Full report <ArrowRightGlyph /></Button>} />
+                    <div className="px-3 sm:px-4 pb-4 h-72">
+                        {loadingBookings ? (
+                            <div className="h-full flex items-center justify-center"><Spinner /></div>
+                        ) : !hasTrend ? (
+                            <EmptyState icon={<ChartGlyph />} title="No bookings in the last 6 months" description="Revenue will chart here as soon as the first bookings are paid." />
+                        ) : (
                             <ResponsiveContainer width="100%" height="100%">
-                                <BarChart data={salesOverviewData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }} barGap={8}>
-                                    <XAxis dataKey="month" stroke="#7C8FAC" fontSize={11} tickLine={false} axisLine={{ stroke: '#EAEFF4' }} />
-                                    <YAxis stroke="#7C8FAC" fontSize={11} tickLine={false} axisLine={false} />
+                                <BarChart data={revenueTrend} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
+                                    <CartesianGrid stroke="#EEF0F3" vertical={false} />
+                                    <XAxis dataKey="month" tickLine={false} axisLine={false} tick={{ fill: '#64748B', fontSize: 12 }} />
+                                    <YAxis tickLine={false} axisLine={false} width={64} tick={{ fill: '#64748B', fontSize: 12 }} tickFormatter={(v) => v >= 1000 ? `₹${Math.round(v / 1000)}k` : `₹${v}`} />
                                     <Tooltip
-                                        contentStyle={{
-                                            backgroundColor: '#FFFFFF',
-                                            borderRadius: '16px',
-                                            border: '1px solid #EAEFF4',
-                                            boxShadow: '0 8px 24px rgba(0,0,0,0.08)',
-                                            fontSize: '12px'
-                                        }}
+                                        cursor={{ fill: 'rgba(8,76,62,0.05)' }}
+                                        contentStyle={{ borderRadius: 12, border: '1px solid #E2E8F0', boxShadow: '0 8px 24px rgba(15,23,42,0.08)', fontSize: 12 }}
+                                        formatter={(value: any, _n: any, item: any) => [`${formatINR(Number(value))} · ${item?.payload?.bookings ?? 0} bookings`, 'Paid value']}
                                     />
-                                    <Bar dataKey="revenue" name="Revenue (₹)" fill="#03C9D7" radius={[6, 6, 0, 0]} maxBarSize={18} />
-                                    <Bar dataKey="bookings" name="Bookings" fill="#FA896B" radius={[6, 6, 0, 0]} maxBarSize={18} />
+                                    <Bar dataKey="revenue" fill="#084C3E" radius={[6, 6, 0, 0]} maxBarSize={44} />
                                 </BarChart>
                             </ResponsiveContainer>
-                        </div>
+                        )}
                     </div>
-                </div>
+                </Panel>
+
+                <Panel className="xl:col-span-4 flex flex-col">
+                    <PanelHeader title="Needs attention" description={attentionTotal ? `${attentionTotal} items waiting on you` : 'Nothing waiting on you'} />
+                    <div className="px-3 pb-3 flex-1">
+                        {attentionTotal === 0 ? (
+                            <EmptyState compact icon={<CheckGlyph />} title="All caught up" description="New enquiries, reviews and unpaid bookings will show up here." />
+                        ) : (
+                            <ul className="space-y-1">
+                                {attention.map(a => (
+                                    <li key={a.label}>
+                                        <button
+                                            onClick={() => setActivePanel(a.panel)}
+                                            className={`w-full flex items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors hover:bg-slate-50 ${a.count === 0 ? 'opacity-50' : ''}`}
+                                        >
+                                            <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${a.count ? 'bg-slate-100 text-slate-600' : 'bg-slate-50 text-slate-400'}`}>{a.icon}</span>
+                                            <span className="flex-1 min-w-0">
+                                                <span className="block text-[13.5px] font-medium text-slate-800">{a.label}</span>
+                                                {a.detail && <span className="block text-xs text-slate-500">{a.detail}</span>}
+                                            </span>
+                                            {a.count > 0 ? <Badge tone={a.tone} dot={false}>{a.count}</Badge> : <span className="text-xs text-slate-400">0</span>}
+                                        </button>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </div>
+                </Panel>
             </div>
 
-            {/* Bottom Row: Left (Total Sales Donut Gauge) and Right (Product Performance Table) */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-                {/* Left Column (5 cols): Total Sales */}
-                <div className="lg:col-span-5">
-                    <div className="rounded-3xl bg-white p-6 border border-[#EAEFF4] shadow-xs h-full flex flex-col justify-between">
-                        <div>
-                            <div className="flex justify-between items-center mb-2">
-                                <h3 className="text-base font-extrabold text-[#2A3547]">Total Sales</h3>
-                                <span className="px-3 py-1 rounded-xl text-xs font-bold text-[#5A6A85] bg-[#F4F7FB] border border-[#EAEFF4]">
-                                    {currentPeriodLabel}
-                                </span>
-                            </div>
+            {/* Schedule + fleet */}
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+                <Panel className="xl:col-span-7">
+                    <PanelHeader
+                        title="Today's schedule"
+                        description="Pickups and returns booked for today"
+                        actions={<Segmented
+                            value={scheduleTab}
+                            onChange={setScheduleTab}
+                            options={[{ value: 'pickups', label: 'Pickups', count: ops.pickupsToday.length }, { value: 'returns', label: 'Returns', count: ops.returnsToday.length }]}
+                        />}
+                    />
+                    {loadingBookings ? (
+                        <div className="py-12 flex justify-center"><Spinner /></div>
+                    ) : schedule.length === 0 ? (
+                        <EmptyState compact icon={<ClockGlyph />} title={scheduleTab === 'pickups' ? 'No pickups today' : 'No returns today'} description="Bookings scheduled for today will be listed here with times and hubs." />
+                    ) : (
+                        <ul className="divide-y divide-slate-100 border-t border-slate-100">
+                            {schedule.slice(0, 6).map(b => (
+                                <li key={b.id} className="flex items-center gap-4 px-5 sm:px-6 py-3">
+                                    <span className="w-16 shrink-0 text-sm font-semibold text-slate-900 tabular-nums">{(scheduleTab === 'pickups' ? b.pickup_time : b.drop_time) || '—'}</span>
+                                    <Avatar name={b.user_name} size="sm" />
+                                    <span className="flex-1 min-w-0">
+                                        <span className="block text-[13.5px] font-medium text-slate-900 truncate">{b.user_name}</span>
+                                        <span className="block text-xs text-slate-500 truncate">{b.bike_name}{b.pickup_location ? ` · ${b.pickup_location}` : ''}</span>
+                                    </span>
+                                    <Badge tone={isPaidStatus(b.payment_status) ? 'success' : 'warning'}>{isPaidStatus(b.payment_status) ? 'Paid' : 'Unpaid'}</Badge>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                    {schedule.length > 6 && (
+                        <div className="px-6 py-3 border-t border-slate-100"><Button variant="ghost" size="sm" onClick={() => setActivePanel('bookings')}>View all {schedule.length} <ArrowRightGlyph /></Button></div>
+                    )}
+                </Panel>
 
-                            <div className="flex justify-between items-baseline mt-4 mb-2">
-                                <span className="text-xs font-semibold text-[#7C8FAC]">Sales Yearly</span>
-                                <span className="text-xl font-extrabold text-[#2A3547]">₹{(liveRevenue * 12).toLocaleString()}</span>
-                            </div>
-                        </div>
-
-                        {/* Semi-circular Donut Gauge */}
-                        <div className="h-44 relative flex items-center justify-center my-2">
-                            <ResponsiveContainer width="100%" height="100%">
-                                <PieChart>
-                                    <Pie
-                                        data={totalSalesGaugeData}
-                                        cx="50%"
-                                        cy="70%"
-                                        startAngle={180}
-                                        endAngle={0}
-                                        innerRadius={70}
-                                        outerRadius={95}
-                                        paddingAngle={2}
-                                        dataKey="value"
-                                    >
-                                        {totalSalesGaugeData.map((entry, index) => (
-                                            <Cell key={`cell-${index}`} fill={entry.color} />
-                                        ))}
-                                    </Pie>
-                                </PieChart>
-                            </ResponsiveContainer>
-                            <div className="absolute inset-0 top-12 flex flex-col items-center justify-center pointer-events-none">
-                                <span className="text-2xl font-black text-[#2A3547]">{liveFleetUtilization}%</span>
-                                <span className="text-[10px] font-bold text-[#03C9D7] uppercase tracking-wider">Fleet Utilization</span>
-                            </div>
-                        </div>
-
-                        <div className="flex justify-between items-center text-xs pt-3 border-t border-[#EAEFF4]">
-                            <span className="flex items-center gap-2 text-[#7C8FAC] font-medium">
-                                <span className="w-2.5 h-2.5 rounded-full bg-[#03C9D7]"></span>
-                                Active Subscriptions
+                <Panel className="xl:col-span-5 flex flex-col">
+                    <PanelHeader title="Fleet status" description={fleet.total ? `${fleet.total} registered units across ${bikes.length} models` : 'Live unit availability'} actions={<Button variant="ghost" size="sm" onClick={() => setActivePanel('fleet')}>Manage <ArrowRightGlyph /></Button>} />
+                    <div className="px-5 sm:px-6 pb-5 flex-1 flex flex-col">
+                        {fleet.total === 0 ? (
+                            <EmptyState compact icon={<BikeGlyph />} title="No bike units registered" description="Add individual units (with registration numbers) to track availability here." />
+                        ) : (
+                            <>
+                                <div className="flex h-3 rounded-full overflow-hidden bg-slate-100" role="img" aria-label="Fleet status distribution">
+                                    {fleet.list.map(g => (
+                                        <div key={g.label} className={g.bar} style={{ width: `${(g.count / fleet.total) * 100}%` }} title={`${g.label}: ${g.count}`} />
+                                    ))}
+                                </div>
+                                <ul className="mt-5 space-y-3">
+                                    {fleet.list.map(g => (
+                                        <li key={g.label} className="flex items-center gap-3 text-sm">
+                                            <span className={`w-2.5 h-2.5 rounded-full ${g.bar}`} />
+                                            <span className="flex-1 text-slate-600">{g.label}</span>
+                                            <span className="font-semibold text-slate-900 tabular-nums">{g.count}</span>
+                                            <span className="w-12 text-right text-xs text-slate-400 tabular-nums">{Math.round((g.count / fleet.total) * 100)}%</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </>
+                        )}
+                        <button onClick={() => setActivePanel('locations')} className="mt-auto pt-5 flex items-center gap-3 text-left group">
+                            <span className="w-9 h-9 rounded-xl bg-brand/[0.07] text-brand flex items-center justify-center"><PinGlyph /></span>
+                            <span className="flex-1">
+                                <span className="block text-[13.5px] font-medium text-slate-800">Pickup hubs</span>
+                                <span className="block text-xs text-slate-500">{activeHubs} of {locations.length} accepting pickups</span>
                             </span>
-                            <span className="font-bold text-[#2A3547]">₹{liveRevenue.toLocaleString()}</span>
-                        </div>
+                            <span className="text-slate-400 group-hover:text-brand transition-colors"><ArrowRightGlyph /></span>
+                        </button>
                     </div>
-                </div>
+                </Panel>
+            </div>
 
-                {/* Right Column (7 cols): Product Performance Table */}
-                <div className="lg:col-span-7">
-                    <div className="rounded-3xl bg-white p-6 border border-[#EAEFF4] shadow-xs h-full flex flex-col justify-between">
-                        <div className="flex justify-between items-center mb-4">
-                            <div>
-                                <h3 className="text-base font-extrabold text-[#2A3547]">Recent Customer Transactions</h3>
-                                <p className="text-xs text-[#7C8FAC]">Fleet & rental revenue records</p>
-                            </div>
-                            <span className="px-3 py-1 rounded-xl text-xs font-bold text-[#5A6A85] bg-[#F4F7FB] border border-[#EAEFF4]">
-                                {currentPeriodLabel}
-                            </span>
-                        </div>
-
-                        <div className="overflow-x-auto">
-                            <table className="w-full text-left text-xs">
-                                <thead>
-                                    <tr className="border-b border-[#EAEFF4] text-[#7C8FAC] uppercase tracking-wider text-[10px] font-extrabold">
-                                        <th className="pb-3">Customer</th>
-                                        <th className="pb-3">Channel / Source</th>
-                                        <th className="pb-3">Status</th>
-                                        <th className="pb-3 text-right">Amount</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-[#EAEFF4]">
-                                    {productPerformanceRows.length === 0 ? (
-                                        <tr>
-                                            <td colSpan={4} className="py-8 text-center text-xs text-[#7C8FAC]">
-                                                <div className="flex flex-col items-center justify-center">
-                                                    <span className="text-2xl mb-1">📋</span>
-                                                    <span className="font-bold text-[#2A3547]">No Transactions Recorded</span>
-                                                    <span className="text-[11px] text-[#7C8FAC] mt-0.5">Customer bookings and rentals will appear here in real-time.</span>
+            {/* Recent bookings */}
+            <Panel>
+                <PanelHeader title="Recent bookings" description="Latest reservations across all hubs" actions={<Button variant="secondary" size="sm" onClick={() => setActivePanel('bookings')}>View all</Button>} />
+                {loadingBookings ? (
+                    <div className="py-12 flex justify-center"><Spinner /></div>
+                ) : bookings.length === 0 ? (
+                    <EmptyState icon={<CalendarGlyph />} title="No bookings yet" description="New customer bookings will appear here in real time." />
+                ) : (
+                    <div className={table.wrap}>
+                        <table className={table.table}>
+                            <thead className={table.thead}>
+                                <tr>
+                                    <th className={table.th}>Booking</th>
+                                    <th className={table.th}>Customer</th>
+                                    <th className={table.th}>Bike</th>
+                                    <th className={table.th}>Pickup</th>
+                                    <th className={`${table.th} text-right`}>Amount</th>
+                                    <th className={table.th}>Payment</th>
+                                </tr>
+                            </thead>
+                            <tbody className={table.tbody}>
+                                {bookings.slice(0, 6).map(b => (
+                                    <tr key={b.id} className={table.tr}>
+                                        <td className={`${table.td} font-mono text-xs font-medium text-slate-900`}>{b.booking_id || b.id.slice(0, 8)}</td>
+                                        <td className={table.td}>
+                                            <div className="flex items-center gap-3">
+                                                <Avatar name={b.user_name} size="sm" />
+                                                <div className="min-w-0">
+                                                    <p className="font-medium text-slate-900 truncate">{b.user_name}</p>
+                                                    <p className="text-xs text-slate-500">{b.user_phone}</p>
                                                 </div>
-                                            </td>
-                                        </tr>
-                                    ) : (
-                                        productPerformanceRows.map((row, idx) => (
-                                            <tr key={idx} className="hover:bg-[#F8FAFC] transition-colors">
-                                                <td className="py-3">
-                                                    <div className="flex items-center gap-3">
-                                                        <div className={`w-8 h-8 rounded-full bg-gradient-to-tr ${row.avatarBg} text-white font-bold flex items-center justify-center text-[10px] shadow-xs`}>
-                                                            {row.avatar}
-                                                        </div>
-                                                        <div>
-                                                            <p className="font-bold text-[#2A3547] text-xs">{row.name}</p>
-                                                            <p className="text-[10px] text-[#7C8FAC]">{row.role}</p>
-                                                        </div>
-                                                    </div>
-                                                </td>
-                                                <td className="py-3 font-semibold text-[#5A6A85]">{row.project}</td>
-                                                <td className="py-3">
-                                                    <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-bold ${row.priorityColor}`}>
-                                                        {row.priority}
-                                                    </span>
-                                                </td>
-                                                <td className="py-3 text-right font-bold text-[#2A3547]">{row.budget}</td>
-                                            </tr>
-                                        ))
-                                    )}
-                                </tbody>
-                            </table>
-                        </div>
+                                            </div>
+                                        </td>
+                                        <td className={table.td}>{b.bike_name}</td>
+                                        <td className={`${table.td} whitespace-nowrap`}>{formatDate(b.pickup_date)}<span className="text-slate-400"> · {b.pickup_time}</span></td>
+                                        <td className={`${table.td} text-right font-semibold text-slate-900 tabular-nums`}>{formatINR(b.total_fare)}</td>
+                                        <td className={table.td}><Badge tone={isPaidStatus(b.payment_status) ? 'success' : 'warning'}>{isPaidStatus(b.payment_status) ? 'Paid' : 'Pending'}</Badge></td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
                     </div>
-                </div>
-            </div>
-
+                )}
+            </Panel>
         </div>
     );
 };
 
-
+/* ================================================================ Fleet */
 
 const BikeFormModal: React.FC<{ bike: Bike | null; onSave: (bikeData: Bike) => void; onClose: () => void }> = ({ bike, onSave, onClose }) => {
     const [formData, setFormData] = useState<Partial<Bike>>(bike || {
@@ -973,7 +711,7 @@ const BikeFormModal: React.FC<{ bike: Bike | null; onSave: (bikeData: Bike) => v
         price: { hour: 0, day: 0, week: 0, month: 0 }, deposit: 0,
         images: ['', '', ''], kmLimit: { hour: 0, day: 0, week: 0, month: 0 }, excessKmCharge: 0, minBookingDur: { hour: 0, day: 0 },
         colorVariants: []
-    });
+    } as any);
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
         const { name, value } = e.target;
@@ -988,120 +726,98 @@ const BikeFormModal: React.FC<{ bike: Bike | null; onSave: (bikeData: Bike) => v
             const newImages = [...(formData.images || ['', '', ''])];
             newImages[index] = value;
             setFormData(prev => ({ ...prev, images: newImages }));
-        }
-        else {
+        } else {
             setFormData(prev => ({ ...prev, [name]: value }));
         }
     };
 
-    const handleSubmit = (e: React.FormEvent) => {
-        e.preventDefault();
-        onSave(formData as Bike);
-    };
-
-    const inputClass = "w-full p-2.5 bg-gray-50 border border-gray-100 rounded-xl mt-1 focus:outline-none focus:ring-2 focus:ring-secondary/20 focus:border-secondary transition-all text-sm font-medium";
-
     return (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-            <Card className="w-full max-w-2xl flex flex-col shadow-2xl rounded-[32px] overflow-hidden border-none">
-                <form onSubmit={handleSubmit}>
-                    <div className="p-8 border-b border-gray-50 flex justify-between items-center bg-white">
-                        <div>
-                            <h2 className="text-2xl font-black text-text-body tracking-tight uppercase italic leading-none">{bike ? 'Edit' : 'Create'} Model Variant</h2>
-                            <p className="text-[10px] font-black text-gray-400 uppercase tracking-[0.2em] mt-2">Master Inventory Data</p>
-                        </div>
-                        <button type="button" onClick={onClose} className="p-2 hover:bg-gray-100 rounded-full transition-colors"><XIcon className="w-6 h-6 text-gray-400" /></button>
-                    </div>
-                    <div className="p-6 sm:p-8 space-y-6 max-h-[65vh] overflow-y-auto overflow-x-hidden bg-white custom-scrollbar">
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                            <div><label className="text-[10px] font-black uppercase tracking-widest ml-1">Name</label><input type="text" name="name" value={formData.name} onChange={handleChange} className={inputClass} placeholder="e.g. Eeva G1" /></div>
-                            <div><label className="text-[10px] font-black uppercase tracking-widest ml-1">Type</label><select name="type" value={formData.type} onChange={handleChange} className={`${inputClass} bg-gray-50`}><option>Scooter</option><option>Geared</option><option>Electric</option><option>Superbike</option></select></div>
-                            <div><label className="text-[10px] font-black uppercase tracking-widest ml-1">CC / Range</label><input type="text" name="specs.cc" value={formData.specs?.cc} onChange={handleChange} className={inputClass} placeholder="e.g. 100km Range" /></div>
-                            <div><label className="text-[10px] font-black uppercase tracking-widest ml-1">Transmission</label><select name="specs.transmission" value={formData.specs?.transmission} onChange={handleChange} className={`${inputClass} bg-gray-50`}><option>Automatic</option><option>Manual</option></select></div>
-                            <div><label className="text-[10px] font-black uppercase tracking-widest ml-1">Day Rate (₹)</label><input type="number" name="price.day" value={formData.price?.day} onChange={handleChange} className={inputClass} /></div>
-                            <div><label className="text-[10px] font-black uppercase tracking-widest ml-1">Hour Rate (₹)</label><input type="number" name="price.hour" value={formData.price?.hour} onChange={handleChange} className={inputClass} /></div>
-                            <div><label className="text-[10px] font-black uppercase tracking-widest ml-1">Deposit (₹)</label><input type="number" name="deposit" value={formData.deposit} onChange={handleChange} className={inputClass} /></div>
-                            <div><label className="text-[10px] font-black uppercase tracking-widest ml-1">Availability</label><select name="availability" value={formData.availability} onChange={handleChange} className={`${inputClass} bg-gray-50`}><option>Available</option><option>Limited</option><option>Coming Soon</option></select></div>
-                        </div>
-                        <div className="pt-4 space-y-4">
-                            <label className="text-[11px] font-black text-primary uppercase tracking-[0.2em] block">Asset Media</label>
-                            <div className="grid grid-cols-1 gap-3">
-                                <input type="text" name="images.0" value={formData.images?.[0]} onChange={handleChange} className={inputClass} placeholder="Primary Image URL" />
-                                <input type="text" name="images.1" value={formData.images?.[1]} onChange={handleChange} className={inputClass} placeholder="Secondary Image URL" />
-                                <input type="text" name="images.2" value={formData.images?.[2]} onChange={handleChange} className={inputClass} placeholder="Thumbnail/Icon URL" />
-                            </div>
-                        </div>
+        <Modal
+            as="form"
+            size="lg"
+            title={bike ? `Edit ${bike.name}` : 'Add bike model'}
+            description="Model details, pricing and media shown to customers."
+            onClose={onClose}
+            onSubmit={(e) => { e.preventDefault(); onSave(formData as Bike); }}
+            footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit">{bike ? 'Save changes' : 'Add model'}</Button></>}
+        >
+            <div className="space-y-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <Field label="Model name" htmlFor="bike-name"><input id="bike-name" type="text" name="name" value={formData.name} onChange={handleChange} className={inputCls} placeholder="e.g. Ather 450X" required /></Field>
+                    <Field label="Type" htmlFor="bike-type"><select id="bike-type" name="type" value={formData.type} onChange={handleChange} className={inputCls}><option>Scooter</option><option>Geared</option><option>Electric</option><option>Superbike</option></select></Field>
+                    <Field label="Engine / range" htmlFor="bike-cc"><input id="bike-cc" type="text" name="specs.cc" value={formData.specs?.cc} onChange={handleChange} className={inputCls} placeholder="e.g. 146 km range" /></Field>
+                    <Field label="Transmission" htmlFor="bike-tx"><select id="bike-tx" name="specs.transmission" value={formData.specs?.transmission} onChange={handleChange} className={inputCls}><option>Automatic</option><option>Manual</option></select></Field>
+                </div>
 
-                        <div className="pt-6 border-t border-gray-50">
-                            <label className="text-[11px] font-black text-secondary uppercase tracking-[0.2em] block mb-4">Color Palette</label>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                {(formData.colorVariants || []).map((cv, idx) => (
-                                    <div key={idx} className="flex gap-2 items-center bg-gray-50 p-2 rounded-xl group/color">
-                                        <div className="w-8 h-8 rounded-lg shadow-inner shrink-0" style={{ backgroundColor: cv.colorName.toLowerCase() || '#eee' }} />
-                                        <input
-                                            placeholder="Color Name"
-                                            value={cv.colorName}
-                                            onChange={(e) => {
-                                                const newVariants = [...(formData.colorVariants || [])];
-                                                newVariants[idx].colorName = e.target.value;
-                                                setFormData(prev => ({ ...prev, colorVariants: newVariants }));
-                                            }}
-                                            className="bg-transparent border-none text-xs font-bold w-full focus:ring-0 min-w-0"
-                                        />
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setFormData(prev => ({
-                                                    ...prev,
-                                                    colorVariants: prev.colorVariants?.filter((_, i) => i !== idx)
-                                                }));
-                                            }}
-                                            className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all"
-                                        >
-                                            <XIcon className="w-4 h-4" />
-                                        </button>
-                                    </div>
-                                ))}
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setFormData(prev => ({
-                                            ...prev,
-                                            colorVariants: [...(prev.colorVariants || []), { colorName: '', imageUrl: '' }]
-                                        }));
+                <div>
+                    <p className="text-sm font-semibold text-slate-900 mb-3">Pricing</p>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                        <Field label="Per hour (₹)" htmlFor="bike-hour"><input id="bike-hour" type="number" min={0} name="price.hour" value={formData.price?.hour} onChange={handleChange} className={inputCls} /></Field>
+                        <Field label="Per day (₹)" htmlFor="bike-day"><input id="bike-day" type="number" min={0} name="price.day" value={formData.price?.day} onChange={handleChange} className={inputCls} /></Field>
+                        <Field label="Deposit (₹)" htmlFor="bike-dep"><input id="bike-dep" type="number" min={0} name="deposit" value={formData.deposit} onChange={handleChange} className={inputCls} /></Field>
+                        <Field label="Availability" htmlFor="bike-av"><select id="bike-av" name="availability" value={formData.availability} onChange={handleChange} className={inputCls}><option>Available</option><option>Limited</option><option>Coming Soon</option></select></Field>
+                    </div>
+                </div>
+
+                <div>
+                    <p className="text-sm font-semibold text-slate-900 mb-3">Images</p>
+                    <div className="space-y-3">
+                        <input type="text" name="images.0" value={formData.images?.[0]} onChange={handleChange} className={inputCls} placeholder="Primary image URL" aria-label="Primary image URL" />
+                        <input type="text" name="images.1" value={formData.images?.[1]} onChange={handleChange} className={inputCls} placeholder="Secondary image URL" aria-label="Secondary image URL" />
+                        <input type="text" name="images.2" value={formData.images?.[2]} onChange={handleChange} className={inputCls} placeholder="Thumbnail URL" aria-label="Thumbnail URL" />
+                    </div>
+                </div>
+
+                <div>
+                    <p className="text-sm font-semibold text-slate-900 mb-3">Colour options</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {(formData.colorVariants || []).map((cv, idx) => (
+                            <div key={idx} className="flex items-center gap-2 rounded-xl border border-slate-200 pl-2 pr-1 h-11">
+                                <span className="w-6 h-6 rounded-md ring-1 ring-slate-200 shrink-0" style={{ backgroundColor: cv.colorName.toLowerCase() || '#eee' }} />
+                                <input
+                                    placeholder="Colour name"
+                                    aria-label="Colour name"
+                                    value={cv.colorName}
+                                    onChange={(e) => {
+                                        const newVariants = [...(formData.colorVariants || [])];
+                                        newVariants[idx].colorName = e.target.value;
+                                        setFormData(prev => ({ ...prev, colorVariants: newVariants }));
                                     }}
-                                    className="border-2 border-dashed border-gray-100 text-[10px] font-black text-secondary uppercase tracking-widest hover:border-secondary/30 hover:bg-secondary/5 p-4 rounded-xl transition-all flex items-center justify-center gap-2"
-                                >
-                                    <PlusIcon className="w-4 h-4" /> Add Color
-                                </button>
+                                    className="flex-1 min-w-0 bg-transparent text-sm focus:outline-none"
+                                />
+                                <IconButton label="Remove colour" tone="danger" onClick={() => setFormData(prev => ({ ...prev, colorVariants: prev.colorVariants?.filter((_, i) => i !== idx) }))}><XIcon /></IconButton>
                             </div>
-                        </div>
+                        ))}
+                        <button
+                            type="button"
+                            onClick={() => setFormData(prev => ({ ...prev, colorVariants: [...(prev.colorVariants || []), { colorName: '', imageUrl: '' }] }))}
+                            className="h-11 rounded-xl border border-dashed border-slate-300 text-sm font-medium text-slate-500 hover:border-brand/40 hover:text-brand hover:bg-brand/[0.03] transition-colors inline-flex items-center justify-center gap-2"
+                        >
+                            <PlusGlyph /> Add colour
+                        </button>
                     </div>
-                    <div className="p-6 bg-gray-50 flex justify-end gap-3">
-                        <button type="button" onClick={onClose} className="bg-white text-gray-500 font-bold py-3 px-8 rounded-xl text-xs uppercase tracking-widest hover:bg-gray-100 transition-all">Cancel</button>
-                        <button type="submit" className="bg-secondary text-white font-bold py-3 px-8 rounded-xl text-xs uppercase tracking-widest shadow-lg shadow-secondary/20 hover:bg-secondary-light transition-all active:scale-95">Save Changes</button>
-                    </div>
-                </form>
-            </Card>
-        </div>
+                </div>
+            </div>
+        </Modal>
     );
 };
+
+const availabilityTone = (a: string): Tone => a === 'Available' ? 'success' : a === 'Limited' ? 'warning' : 'info';
 
 const BikeManagementPanel: React.FC<{ fleet: Bike[]; setFleet: React.Dispatch<React.SetStateAction<Bike[]>>; bikeUnits: BikeUnit[] }> = ({ fleet, setFleet, bikeUnits }) => {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingBike, setEditingBike] = useState<Bike | null>(null);
+    const [query, setQuery] = useState('');
 
     const handleAdd = () => { setEditingBike(null); setIsModalOpen(true); };
     const handleEdit = (bike: Bike) => { setEditingBike(bike); setIsModalOpen(true); };
     const handleDelete = async (id: number) => {
-        if (window.confirm('Are you sure you want to delete this bike?')) {
+        if (window.confirm('Delete this bike model? All of its registered units will be deleted too.')) {
             const allUnits = await api.admin.getBikeUnits();
             const associatedUnits = allUnits.filter((u: any) => Number(u.bike_id) === Number(id));
-
             for (const unit of associatedUnits) {
                 await api.admin.deleteBikeUnit(unit.id);
             }
-
             await api.admin.deleteBike(id);
             setFleet(currentFleet => currentFleet.filter(b => b.id !== id));
         }
@@ -1117,315 +833,290 @@ const BikeManagementPanel: React.FC<{ fleet: Bike[]; setFleet: React.Dispatch<Re
         setIsModalOpen(false);
     };
 
+    const unitStats = (bikeId: number) => {
+        const units = bikeUnits.filter(u => Number(u.bike_id) === Number(bikeId));
+        return { total: units.length, ready: units.filter(u => u.status === 'Ready').length, rented: units.filter(u => u.status === 'Rented').length };
+    };
+
+    const visible = fleet.filter(b => !query || `${b.name} ${b.type}`.toLowerCase().includes(query.toLowerCase()));
+    const totalReady = bikeUnits.filter(u => u.status === 'Ready').length;
+    const totalRented = bikeUnits.filter(u => u.status === 'Rented').length;
+
     return (
         <div>
-            <div className="flex justify-between items-center mb-6">
-                <div>
-                    <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Vehicle Catalog</h1>
-                    <p className="text-gray-600 mt-1">Define bike variants and master data.</p>
+            <PageHeader title="Bike fleet" description="Models customers can book, their pricing, and how many units are ready." actions={<Button icon={<PlusGlyph />} onClick={handleAdd}>Add model</Button>} />
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+                <StatCard label="Models" value={fleet.length} icon={<BikeGlyph />} />
+                <StatCard label="Registered units" value={bikeUnits.length} icon={<TagGlyph />} tone="neutral" />
+                <StatCard label="Ready to rent" value={totalReady} icon={<CheckGlyph />} tone="success" />
+                <StatCard label="On rent" value={totalRented} icon={<BoltGlyph />} tone="info" />
+            </div>
+
+            <Panel>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 sm:px-6 py-4">
+                    <p className="text-sm text-slate-500">{visible.length} of {fleet.length} models</p>
+                    <SearchInput value={query} onChange={setQuery} placeholder="Search models…" />
                 </div>
-                <button
-                    onClick={handleAdd}
-                    className="bg-secondary text-white font-bold py-3 px-6 rounded-xl flex items-center gap-2 shadow-lg shadow-secondary/20 hover:bg-secondary-light transition-all active:scale-95 text-xs uppercase tracking-widest whitespace-nowrap"
-                >
-                    <PlusIcon className="w-5 h-5" /> New Variant
-                </button>
-            </div>
-
-            {/* Mobile Card View (optimized) */}
-            <div className="lg:hidden grid grid-cols-1 sm:grid-cols-2 gap-6">
-                {fleet.map(bike => (
-                    <Card key={bike.id} className="p-0 overflow-hidden group hover:shadow-2xl transition-all duration-500 border-none bg-white relative rounded-[28px]">
-                        <div className="absolute inset-0 bg-gradient-to-br from-primary/5 via-transparent to-primary/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-
-                        <div className="h-44 bg-gray-50 flex items-center justify-center p-8 relative overflow-hidden">
-                            <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,theme(colors.gray.200)_0%,transparent_70%)] opacity-30" />
-                            <img className="h-full w-full object-contain drop-shadow-2xl group-hover:scale-110 transition-transform duration-700 relative z-10" src={bike.images[0]} alt={bike.name} />
-                            <div className="absolute top-4 right-4 flex flex-wrap gap-1.5 max-w-[100px] justify-end">
-                                {(bike.colorVariants || []).map((cv, i) => (
-                                    <div key={i} className="w-4 h-4 rounded-full border-2 border-white shadow-md" title={cv.colorName} style={{ backgroundColor: cv.colorName.toLowerCase() || '#ccc' }} />
-                                ))}
-                            </div>
-                        </div>
-
-                        <div className="p-6 flex flex-col gap-6 relative z-10">
-                            <div className="flex justify-between items-start">
-                                <div>
-                                    <h3 className="text-2xl font-black text-[#0A2540] tracking-tight uppercase italic leading-none mb-2">{bike.name}</h3>
-                                    <p className="text-[10px] font-black text-gray-400 uppercase tracking-[0.2em]">{bike.specs.cc} &bull; {bike.type}</p>
-                                </div>
-                                <span className={`px-3 py-1 text-[9px] font-black rounded-lg border-2 uppercase tracking-widest ${bike.availability === 'Available' ? 'border-emerald-100 bg-emerald-50 text-emerald-600' :
-                                    bike.availability === 'Limited' ? 'border-amber-100 bg-amber-50 text-amber-600' : 'border-blue-100 bg-blue-50 text-blue-600'
-                                    }`}>{bike.availability}</span>
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-6 py-4 border-y border-gray-50">
-                                <div>
-                                    <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Base Day Rate</span>
-                                    <span className="text-lg font-black text-[#0A2540] italic tracking-tighter">₹{bike.price.day}</span>
-                                </div>
-                                <div>
-                                    <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Security Deposit</span>
-                                    <span className="text-lg font-black text-[#0A2540] italic tracking-tighter">₹{bike.deposit}</span>
-                                </div>
-                            </div>
-
-                            <div className="space-y-3">
-                                <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest block">Operational Metrics</span>
-                                <div className="grid grid-cols-3 gap-3">
-                                    <div className="bg-gray-50 rounded-2xl p-3 flex flex-col items-center">
-                                        <span className="text-[8px] font-black text-primary uppercase tracking-widest mb-1">Total</span>
-                                        <span className="text-base font-black text-primary">{bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id)).length}</span>
-                                    </div>
-                                    <div className="bg-emerald-50 rounded-2xl p-3 flex flex-col items-center">
-                                        <span className="text-[8px] font-black text-emerald-600 uppercase tracking-widest mb-1">Ready</span>
-                                        <span className="text-base font-black text-emerald-600">{bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id) && u.status === 'Ready').length}</span>
-                                    </div>
-                                    <div className="bg-red-50 rounded-2xl p-3 flex flex-col items-center">
-                                        <span className="text-[8px] font-black text-error uppercase tracking-widest mb-1">Active</span>
-                                        <span className="text-base font-black text-error">{bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id) && u.status === 'Rented').length}</span>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="flex gap-3 pt-2">
-                                <button onClick={() => handleEdit(bike)} className="flex-1 bg-primary text-white text-[10px] font-black uppercase tracking-widest py-3.5 rounded-xl hover:bg-black transition-all shadow-md shadow-primary/10">Configure Asset</button>
-                                <button onClick={() => handleDelete(bike.id)} className="p-3.5 text-error bg-red-50 rounded-xl hover:bg-red-100 transition-colors"><TrashIcon className="w-5 h-5" /></button>
-                            </div>
-                        </div>
-                    </Card>
-                ))}
-            </div>
-
-            {/* Desktop Table View */}
-            <div className="hidden md:block">
-                <Card className="overflow-hidden">
-                    <div className="overflow-x-auto">
-                        <table className="min-w-full text-sm divide-y divide-card">
-                            <thead className="bg-gray-50/50">
-                                <tr>
-                                    <th scope="col" className="px-3 py-3 text-left text-[11px] font-black text-text-muted uppercase tracking-widest">Model</th>
-                                    <th scope="col" className="px-2 py-3 text-center text-[11px] font-black text-text-muted uppercase tracking-widest whitespace-nowrap">Type</th>
-                                    <th scope="col" className="px-2 py-3 text-center text-[11px] font-black text-text-muted uppercase tracking-widest whitespace-nowrap">Rental Rate</th>
-                                    <th scope="col" className="px-2 py-3 text-center text-[11px] font-black text-text-muted uppercase tracking-widest whitespace-nowrap">Deposit</th>
-                                    <th scope="col" className="px-2 py-3 text-center text-[11px] font-black text-text-muted uppercase tracking-widest whitespace-nowrap">Inventory</th>
-                                    <th scope="col" className="px-2 py-3 text-center text-[11px] font-black text-text-muted uppercase tracking-widest whitespace-nowrap">Status</th>
-                                    <th scope="col" className="px-3 py-3 text-right text-[11px] font-black text-text-muted uppercase tracking-widest"></th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-gray-50">
-                                {fleet.map(bike => (
-                                    <tr key={bike.id}>
-                                        <td className="px-3 py-3 whitespace-nowrap">
-                                            <div className="flex items-center">
-                                                <div className="flex-shrink-0 h-9 w-12">
-                                                    <img className="h-9 w-12 object-cover rounded shadow-sm bg-gray-100" src={bike.images[0]} alt={bike.name} />
-                                                </div>
-                                                <div className="ml-2.5">
-                                                    <div className="text-sm font-black text-text-body italic tracking-tighter leading-none mb-0.5">{bike.name}</div>
-                                                    <div className="flex items-center gap-1.5 leading-none">
-                                                        <div className="flex -space-x-1">
-                                                            {(bike.colorVariants || []).slice(0, 3).map((cv, i) => (
-                                                                <div key={i} className="w-2 h-2 rounded-full border border-white shadow-sm" style={{ backgroundColor: cv.colorName.toLowerCase() || '#eee' }} />
-                                                            ))}
-                                                        </div>
-                                                        <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">{bike.specs.cc}</span>
-                                                    </div>
-                                                </div>
+                {visible.length === 0 ? (
+                    <EmptyState icon={<BikeGlyph />} title={fleet.length ? 'No models match your search' : 'No bike models yet'} description={fleet.length ? 'Try a different name or type.' : 'Add your first model to start taking bookings.'} action={!fleet.length && <Button icon={<PlusGlyph />} onClick={handleAdd}>Add model</Button>} />
+                ) : (
+                    <>
+                        {/* Mobile */}
+                        <ul className="md:hidden divide-y divide-slate-100 border-t border-slate-100">
+                            {visible.map(bike => {
+                                const s = unitStats(bike.id);
+                                return (
+                                    <li key={bike.id} className="p-4 flex gap-4">
+                                        <img className="w-20 h-16 object-contain rounded-xl bg-slate-50 ring-1 ring-slate-100 shrink-0" src={bike.images[0]} alt={bike.name} />
+                                        <div className="flex-1 min-w-0">
+                                            <div className="flex items-start justify-between gap-2">
+                                                <p className="font-semibold text-slate-900 truncate">{bike.name}</p>
+                                                <Badge tone={availabilityTone(bike.availability)}>{bike.availability}</Badge>
                                             </div>
-                                        </td>
-                                        <td className="px-2 py-3 whitespace-nowrap text-center text-text-muted font-bold text-xs">{bike.type}</td>
-                                        <td className="px-2 py-3 whitespace-nowrap text-center">
-                                            <div className="text-text-body font-black italic tracking-tighter leading-none text-sm">₹{bike.price.day}</div>
-                                            <div className="text-[9px] text-gray-400 font-bold mt-0.5 tracking-tighter">₹{bike.price.hour}/HR</div>
-                                        </td>
-                                        <td className="px-2 py-3 whitespace-nowrap text-center text-text-muted font-bold text-xs">₹{bike.deposit}</td>
-                                        <td className="px-2 py-3 whitespace-nowrap text-center">
-                                            <div className="flex items-center justify-center gap-1.5">
-                                                <div className="flex flex-col items-center">
-                                                    <span className="text-[9px] font-black text-primary leading-none">{bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id)).length}</span>
-                                                    <span className="text-[7px] font-black text-gray-400 uppercase tracking-tighter">TTL</span>
-                                                </div>
-                                                <div className="w-[1px] h-3 bg-gray-100" />
-                                                <div className="flex flex-col items-center">
-                                                    <span className="text-[9px] font-black text-emerald-600 leading-none">{bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id) && u.status === 'Ready').length}</span>
-                                                    <span className="text-[7px] font-black text-gray-400 uppercase tracking-tighter">RDY</span>
-                                                </div>
-                                                <div className="w-[1px] h-3 bg-gray-100" />
-                                                <div className="flex flex-col items-center">
-                                                    <span className="text-[9px] font-black text-error leading-none">{bikeUnits.filter(u => Number(u.bike_id) === Number(bike.id) && u.status === 'Rented').length}</span>
-                                                    <span className="text-[7px] font-black text-gray-400 uppercase tracking-tighter">ACT</span>
-                                                </div>
+                                            <p className="text-xs text-slate-500 mt-0.5">{bike.type} · {formatINR(bike.price.day)}/day · {s.ready}/{s.total} ready</p>
+                                            <div className="mt-2 flex gap-1">
+                                                <Button size="sm" variant="secondary" onClick={() => handleEdit(bike)}>Edit</Button>
+                                                <IconButton label="Delete model" tone="danger" onClick={() => handleDelete(bike.id)}><TrashIcon /></IconButton>
                                             </div>
-                                        </td>
-                                        <td className="px-2 py-3 whitespace-nowrap text-center">
-                                            <span className={`px-2 inline-flex text-[8px] font-black leading-4 rounded-md border-2 uppercase tracking-widest ${bike.availability === 'Available' ? 'bg-emerald-50 text-emerald-600 border-emerald-100/50' :
-                                                bike.availability === 'Limited' ? 'bg-amber-50 text-amber-600 border-amber-100/50' : 'bg-blue-50 text-blue-600 border-blue-100/50'
-                                                }`}>{bike.availability}</span>
-                                        </td>
-                                        <td className="px-3 py-3 whitespace-nowrap text-right">
-                                            <div className="flex justify-end gap-0.5">
-                                                <button onClick={() => handleEdit(bike)} className="p-1.5 text-primary hover:bg-primary/5 rounded-lg transition-all" title="Edit Model"><PencilAltIcon className="w-4 h-4" /></button>
-                                                <button onClick={() => handleDelete(bike.id)} className="p-1.5 text-error hover:bg-red-50 rounded-lg transition-all" title="Delete Model"><TrashIcon className="w-4 h-4" /></button>
-                                            </div>
-                                        </td>
+                                        </div>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+
+                        {/* Desktop */}
+                        <div className={`hidden md:block ${table.wrap}`}>
+                            <table className={table.table}>
+                                <thead className={table.thead}>
+                                    <tr>
+                                        <th className={table.th}>Model</th>
+                                        <th className={table.th}>Type</th>
+                                        <th className={`${table.th} text-right`}>Day rate</th>
+                                        <th className={`${table.th} text-right`}>Hourly</th>
+                                        <th className={`${table.th} text-right`}>Deposit</th>
+                                        <th className={table.th}>Units ready</th>
+                                        <th className={table.th}>Status</th>
+                                        <th className={`${table.th} text-right`}><span className="sr-only">Actions</span></th>
                                     </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                </Card>
-            </div>
+                                </thead>
+                                <tbody className={table.tbody}>
+                                    {visible.map(bike => {
+                                        const s = unitStats(bike.id);
+                                        return (
+                                            <tr key={bike.id} className={table.tr}>
+                                                <td className={table.td}>
+                                                    <div className="flex items-center gap-3">
+                                                        <img className="w-14 h-10 object-contain rounded-lg bg-slate-50 ring-1 ring-slate-100" src={bike.images[0]} alt="" />
+                                                        <div className="min-w-0">
+                                                            <p className="font-semibold text-slate-900">{bike.name}</p>
+                                                            <div className="flex items-center gap-1.5 mt-0.5">
+                                                                {(bike.colorVariants || []).slice(0, 4).map((cv, i) => (
+                                                                    <span key={i} className="w-2.5 h-2.5 rounded-full ring-1 ring-slate-200" title={cv.colorName} style={{ backgroundColor: cv.colorName.toLowerCase() || '#eee' }} />
+                                                                ))}
+                                                                <span className="text-xs text-slate-500">{bike.specs.cc}</span>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </td>
+                                                <td className={table.td}>{bike.type}</td>
+                                                <td className={`${table.td} text-right font-semibold text-slate-900 tabular-nums`}>{formatINR(bike.price.day)}</td>
+                                                <td className={`${table.td} text-right tabular-nums`}>{formatINR(bike.price.hour)}</td>
+                                                <td className={`${table.td} text-right tabular-nums`}>{formatINR(bike.deposit)}</td>
+                                                <td className={table.td}>
+                                                    {s.total === 0 ? <span className="text-xs text-slate-400">No units</span> : (
+                                                        <div className="flex items-center gap-2.5 min-w-[120px]">
+                                                            <div className="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden"><div className="h-full bg-emerald-500 rounded-full" style={{ width: `${(s.ready / s.total) * 100}%` }} /></div>
+                                                            <span className="text-xs font-medium text-slate-600 tabular-nums">{s.ready}/{s.total}</span>
+                                                        </div>
+                                                    )}
+                                                </td>
+                                                <td className={table.td}><Badge tone={availabilityTone(bike.availability)}>{bike.availability}</Badge></td>
+                                                <td className={`${table.td} text-right whitespace-nowrap`}>
+                                                    <IconButton label={`Edit ${bike.name}`} onClick={() => handleEdit(bike)}><PencilAltIcon /></IconButton>
+                                                    <IconButton label={`Delete ${bike.name}`} tone="danger" onClick={() => handleDelete(bike.id)}><TrashIcon /></IconButton>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                    </>
+                )}
+            </Panel>
             {isModalOpen && <BikeFormModal bike={editingBike} onSave={handleSave} onClose={() => setIsModalOpen(false)} />}
         </div>
     );
 };
 
-const LocationFormModal: React.FC<{ location: PickupLocation | null, onSave: (location: PickupLocation, originalName?: string) => void, onClose: () => void }> = ({ location, onSave, onClose }) => {
-    const [name, setName] = useState(location?.name || '');
-    const [status, setStatus] = useState<PickupLocationStatus>(location?.status || 'active');
+const SearchInput: React.FC<{ value: string; onChange: (v: string) => void; placeholder?: string }> = ({ value, onChange, placeholder }) => (
+    <div className="relative w-full sm:w-72">
+        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 [&>svg]:w-4 [&>svg]:h-4"><SearchIconSmall /></span>
+        <input type="search" value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder} className={`${inputCls} pl-9`} />
+    </div>
+);
+const SearchIconSmall = () => (<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>);
 
-    const inputClass = "w-full p-2.5 bg-gray-50 border border-gray-100 rounded-xl mt-1 focus:outline-none focus:ring-2 focus:ring-secondary/20 focus:border-secondary transition-all text-sm font-medium";
+/* ================================================================ Hubs */
+
+const hubStatusMeta = (status: PickupLocationStatus): { tone: Tone; label: string } => {
+    switch (status) {
+        case 'active': return { tone: 'success', label: 'Accepting pickups' };
+        case 'busy': return { tone: 'warning', label: 'Busy · limited slots' };
+        case 'unavailable': return { tone: 'neutral', label: 'Closed' };
+        case 'Live': return { tone: 'success', label: 'Live' };
+        default: return { tone: 'info', label: String(status) };
+    }
+};
+
+const normaliseHubStatus = (status?: PickupLocationStatus): 'active' | 'busy' | 'unavailable' => {
+    if (status === 'Live' || status === 'active') return 'active';
+    if (status === 'Upcoming' || status === 'busy') return 'busy';
+    if (status === 'Under Construction' || status === 'unavailable') return 'unavailable';
+    return 'active';
+};
+
+const LocationFormModal: React.FC<{ location: PickupLocation | null, onSave: (location: PickupLocation, originalName?: string) => Promise<void> | void, onClose: () => void }> = ({ location, onSave, onClose }) => {
+    const [name, setName] = useState(location?.name || '');
+    const [status, setStatus] = useState<PickupLocationStatus>(normaliseHubStatus(location?.status));
+    const [isSaving, setIsSaving] = useState(false);
+
+    const handleSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        const trimmedName = name.trim();
+        if (!trimmedName || isSaving) return;
+        setIsSaving(true);
+        try {
+            await onSave({ name: trimmedName, status }, location?.name || undefined);
+        } finally {
+            setIsSaving(false);
+        }
+    };
 
     return (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-            <Card className="w-full max-w-md shadow-2xl rounded-[32px] overflow-hidden border-none">
-                <form onSubmit={(e) => { e.preventDefault(); onSave({ name, status }, location?.name || undefined); }}>
-                    <div className="p-8 border-b border-gray-50 flex justify-between items-center bg-white">
-                        <div>
-                            <h2 className="text-2xl font-black text-text-body tracking-tight uppercase italic leading-none">{location ? 'Edit' : 'Add'} Location</h2>
-                            <p className="text-[10px] font-black text-gray-400 uppercase tracking-[0.2em] mt-2">Operational Hub Registry</p>
-                        </div>
-                        <button type="button" onClick={onClose} className="p-2 hover:bg-gray-100 rounded-full transition-colors"><XIcon className="w-6 h-6 text-gray-400" /></button>
-                    </div>
-                    <div className="p-6 sm:p-8 space-y-6 bg-white overflow-x-hidden">
-                        <div>
-                            <label className="text-[10px] font-black uppercase tracking-widest ml-1">Location Name</label>
-                            <input type="text" value={name} onChange={e => setName(e.target.value)} className={inputClass} placeholder="e.g. MG Road Hub" />
-                        </div>
-                        <div>
-                            <label className="text-[10px] font-black uppercase tracking-widest ml-1">Live Status</label>
-                            <select value={status} onChange={e => setStatus(e.target.value as LocationStatus)} className={inputClass}>
-                                <option value="active">Active (Full Service)</option>
-                                <option value="busy">Busy (Limited Slots)</option>
-                                <option value="unavailable">Unavailable (Temporarily Closed)</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div className="p-6 bg-gray-50 flex justify-end gap-3">
-                        <button type="button" onClick={onClose} className="bg-white text-gray-400 font-bold py-3 px-8 rounded-xl text-xs uppercase tracking-widest hover:bg-gray-100 transition-all">Cancel</button>
-                        <button type="submit" className="bg-secondary text-white font-bold py-3 px-8 rounded-xl text-xs uppercase tracking-widest shadow-lg shadow-secondary/20 hover:bg-secondary-light transition-all active:scale-95">Save Location</button>
-                    </div>
-                </form>
-            </Card>
-        </div>
+        <Modal
+            as="form"
+            title={location ? `Edit ${location.name}` : 'Add pickup hub'}
+            description="Closed hubs are hidden from the customer pickup list."
+            onClose={onClose}
+            onSubmit={handleSubmit}
+            footer={<><Button variant="secondary" onClick={onClose} disabled={isSaving}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving ? 'Saving…' : location ? 'Save changes' : 'Add hub'}</Button></>}
+        >
+            <div className="space-y-4">
+                <Field label="Hub name" htmlFor="hub-name"><input id="hub-name" type="text" value={name} onChange={e => setName(e.target.value)} className={inputCls} placeholder="e.g. Indiranagar" required /></Field>
+                <Field label="Status" htmlFor="hub-status">
+                    <select id="hub-status" value={status} onChange={e => setStatus(e.target.value as LocationStatus)} className={inputCls}>
+                        <option value="active">Accepting pickups</option>
+                        <option value="busy">Busy · limited slots</option>
+                        <option value="unavailable">Closed</option>
+                    </select>
+                </Field>
+            </div>
+        </Modal>
     );
 };
 
-const LocationManagementPanel: React.FC<{ locations: PickupLocation[]; setLocations: React.Dispatch<React.SetStateAction<PickupLocation[]>>, bikeUnits: BikeUnit[] }> = ({ locations, setLocations, bikeUnits }) => {
+const LocationManagementPanel: React.FC<{ locations: PickupLocation[]; setLocations: React.Dispatch<React.SetStateAction<PickupLocation[]>>, bikeUnits: BikeUnit[] }> = ({ locations, setLocations }) => {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingLocation, setEditingLocation] = useState<PickupLocation | null>(null);
 
     const handleAdd = () => { setEditingLocation(null); setIsModalOpen(true); };
     const handleEdit = (loc: PickupLocation) => { setEditingLocation(loc); setIsModalOpen(true); };
     const handleDelete = async (locName: string) => {
-        if (window.confirm('Are you sure you want to retire this location node?')) {
-            await api.admin.deleteLocation(locName);
-            setLocations(currentLocations => currentLocations.filter(l => l.name !== locName));
+        if (window.confirm(`Remove the ${locName} hub? Customers will no longer be able to pick it.`)) {
+            try {
+                await api.admin.deleteLocation(locName);
+                setLocations(currentLocations => currentLocations.filter(l => l.name !== locName));
+            } catch (error: any) {
+                console.error('Failed to delete location', error);
+                alert(error?.message || 'Failed to delete location. Please check database permissions.');
+            }
         }
     };
     const handleSave = async (location: PickupLocation, originalName?: string) => {
         try {
             if (originalName) {
-                await api.admin.updateLocation(originalName, location.name);
+                await api.admin.updateLocation(originalName, location.name, location.status);
                 setLocations(prev => prev.map(l => l.name === originalName ? location : l));
             } else {
-                await api.admin.createLocation(location.name);
+                await api.admin.createLocation(location.name, location.status);
                 setLocations(prev => [...prev, location]);
             }
             setIsModalOpen(false);
         } catch (error: any) {
             console.error('Failed to save location', error);
-            if (error?.message?.includes('unique constraint') || error?.status === 409) {
+            if (error?.message?.includes('unique constraint') || error?.message?.includes('duplicate key') || error?.status === 409) {
                 alert('This location name already exists. Please use a unique name.');
             } else {
-                alert('Failed to save location. Please try again.');
+                alert(error?.message || 'Failed to save location. Please try again.');
             }
         }
     };
 
+    const open = locations.filter(l => l.status === 'active' || l.status === 'Live').length;
+    const busy = locations.filter(l => l.status === 'busy').length;
+    const closed = locations.length - open - busy;
+
     return (
-        <div className="animate-fade-in">
-            <div className="flex justify-between items-end mb-8">
-                <div>
-                    <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Pickup Hubs</h1>
-                    <p className="text-gray-500 mt-2 text-sm font-medium">Coordinate logistics nodes and fleet distribution.</p>
-                </div>
-                <button
-                    onClick={handleAdd}
-                    className="bg-secondary text-white font-black py-3 px-6 rounded-xl flex items-center gap-2 shadow-lg shadow-secondary/20 hover:bg-secondary-light transition-all active:scale-95 text-[10px] uppercase tracking-[0.2em]"
-                >
-                    <PlusIcon className="w-4 h-4" /> Initialize Node
-                </button>
+        <div>
+            <PageHeader title="Pickup hubs" description="Where customers collect and return bikes. Only open hubs appear in the booking flow." actions={<Button icon={<PlusGlyph />} onClick={handleAdd}>Add hub</Button>} />
+
+            <div className="grid grid-cols-3 gap-4 mb-6">
+                <StatCard label="Accepting pickups" value={open} icon={<CheckGlyph />} tone="success" />
+                <StatCard label="Busy" value={busy} icon={<ClockGlyph />} tone="warning" />
+                <StatCard label="Closed" value={closed} icon={<PinGlyph />} tone="neutral" />
             </div>
-            <Card className="overflow-hidden border border-gray-100 shadow-premium">
-                <div className="overflow-x-auto">
-                    <table className="min-w-full text-sm divide-y divide-gray-100">
-                        <thead className="bg-gray-50/50">
-                            <tr>
-                                <th className="px-5 py-4 text-left text-[11px] font-black text-text-muted uppercase tracking-[0.15em]">Hub Node</th>
-                                <th className="px-4 py-4 text-center text-[11px] font-black text-text-muted uppercase tracking-[0.15em]">Status</th>
-                                <th className="px-5 py-4 text-right text-[11px] font-black text-text-muted uppercase tracking-[0.15em]">Ops</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-50 bg-white">
-                            {locations.map((location, idx) => {
-                                return (
-                                    <tr key={location.name} className="hover:bg-gray-50/30 transition-colors group">
-                                        <td className="px-5 py-4 whitespace-nowrap">
-                                            <div className="flex items-center gap-4">
-                                                <div className={`w-10 h-10 rounded-xl flex items-center justify-center border shadow-sm transition-all group-hover:rotate-12 ${location.status === 'active' ? 'bg-emerald-50 border-emerald-100 text-emerald-600' :
-                                                    location.status === 'busy' ? 'bg-orange-50 border-orange-100 text-orange-600' :
-                                                        'bg-gray-50 border-gray-100 text-gray-400'
-                                                    }`}>
-                                                    <LocationMarkerIcon className="w-5 h-5" />
+
+            <Panel>
+                {locations.length === 0 ? (
+                    <EmptyState icon={<PinGlyph />} title="No pickup hubs yet" description="Add a hub so customers can choose where to collect their bike." action={<Button icon={<PlusGlyph />} onClick={handleAdd}>Add hub</Button>} />
+                ) : (
+                    <div className={table.wrap}>
+                        <table className={table.table}>
+                            <thead className={`${table.thead} border-t-0`}>
+                                <tr>
+                                    <th className={table.th}>Hub</th>
+                                    <th className={table.th}>Status</th>
+                                    <th className={`${table.th} text-right`}><span className="sr-only">Actions</span></th>
+                                </tr>
+                            </thead>
+                            <tbody className={table.tbody}>
+                                {locations.map(location => {
+                                    const meta = hubStatusMeta(location.status);
+                                    return (
+                                        <tr key={location.name} className={table.tr}>
+                                            <td className={table.td}>
+                                                <div className="flex items-center gap-3">
+                                                    <span className={`w-9 h-9 rounded-xl flex items-center justify-center ${meta.tone === 'success' ? 'bg-emerald-50 text-emerald-600' : meta.tone === 'warning' ? 'bg-amber-50 text-amber-600' : 'bg-slate-100 text-slate-400'}`}><PinGlyph /></span>
+                                                    <span className="font-semibold text-slate-900">{location.name}</span>
                                                 </div>
-                                                <div>
-                                                    <div className="text-base font-black text-text-body italic tracking-tighter leading-none uppercase">{location.name}</div>
-                                                </div>
-                                            </div>
-                                        </td>
-                                        <td className="px-4 py-4 whitespace-nowrap text-center">
-                                            <span className={`px-2.5 py-1 inline-flex text-[9px] font-black leading-none rounded border-2 uppercase tracking-[0.1em] ${location.status === 'active' ? 'bg-emerald-50 text-emerald-600 border-emerald-100/50' :
-                                                location.status === 'busy' ? 'bg-orange-50 text-orange-600 border-orange-100/50' : 'bg-gray-50 text-gray-400 border-gray-100/50'
-                                                }`}>
-                                                {location.status === 'active' ? 'Operational' : location.status === 'busy' ? 'At Capacity' : 'Offline'}
-                                            </span>
-                                        </td>
-                                        <td className="px-5 py-4 whitespace-nowrap text-right">
-                                            <div className="flex justify-end gap-1">
-                                                <button onClick={() => handleEdit(location)} className="p-2 text-primary hover:bg-primary/5 rounded-lg transition-all" title="Edit Hub Configuration"><PencilAltIcon className="w-5 h-5" /></button>
-                                                <button onClick={() => handleDelete(location.name)} className="p-2 text-error hover:bg-red-50 rounded-lg transition-all" title="Retire Node"><TrashIcon className="w-5 h-5" /></button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                );
-                            })}
-                        </tbody>
-                    </table>
-                </div>
-            </Card>
+                                            </td>
+                                            <td className={table.td}><Badge tone={meta.tone}>{meta.label}</Badge></td>
+                                            <td className={`${table.td} text-right whitespace-nowrap`}>
+                                                <IconButton label={`Edit ${location.name}`} onClick={() => handleEdit(location)}><PencilAltIcon /></IconButton>
+                                                <IconButton label={`Remove ${location.name}`} tone="danger" onClick={() => handleDelete(location.name)}><TrashIcon /></IconButton>
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </Panel>
             {isModalOpen && <LocationFormModal location={editingLocation} onSave={handleSave} onClose={() => setIsModalOpen(false)} />}
         </div>
     );
 };
 
+/* ================================================================ Promotions */
+
 const OfferFormModal: React.FC<{ offer: Partial<Offer> | null, onSave: (offer: Offer) => void, onClose: () => void }> = ({ offer, onSave, onClose }) => {
-    const [formData, setFormData] = useState<Partial<Offer>>(offer || { status: 'Active', usageLimitPerUser: 1, type: 'seasonal' });
-    const inputClass = "w-full p-2 bg-white border border-input rounded-lg mt-1 focus:outline-none focus:ring-2 focus:ring-secondary/50 focus:border-input-focus";
+    const [formData, setFormData] = useState<Partial<Offer>>(offer || { status: 'Active', usageLimitPerUser: 1, type: 'seasonal' } as any);
 
     useEffect(() => {
-        setFormData(offer || { status: 'Active', usageLimitPerUser: 1, type: 'seasonal', title: '', code: '' });
+        setFormData(offer || { status: 'Active', usageLimitPerUser: 1, type: 'seasonal', title: '', code: '' } as any);
     }, [offer]);
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
@@ -1433,39 +1124,29 @@ const OfferFormModal: React.FC<{ offer: Partial<Offer> | null, onSave: (offer: O
         setFormData(prev => ({ ...prev, [name]: value }));
     };
 
-    const handleSubmit = (e: React.FormEvent) => {
-        e.preventDefault();
-        onSave(formData as Offer);
-    };
-
     return (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-            <Card className="w-full max-w-lg">
-                <form onSubmit={handleSubmit}>
-                    <div className="p-6 border-b flex justify-between items-center">
-                        <h2 className="text-xl font-bold">{offer?.id ? 'Edit' : 'Add'} Offer</h2>
-                        <button type="button" onClick={onClose}><XIcon className="w-6 h-6" /></button>
-                    </div>
-                    <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto overflow-x-hidden">
-                        <div><label>Title</label><input type="text" name="title" value={formData.title || ''} onChange={handleChange} className={inputClass} /></div>
-                        <div><label>Code</label><input type="text" name="code" value={formData.code || ''} onChange={handleChange} className={inputClass} /></div>
-                        <div className="grid grid-cols-2 gap-4">
-                            <div><label>Discount %</label><input type="number" name="discountPercent" value={formData.discountPercent || ''} onChange={handleChange} className={inputClass} /></div>
-                            <div><label>Flat Amount (₹)</label><input type="number" name="flatAmount" value={formData.flatAmount || ''} onChange={handleChange} className={inputClass} /></div>
-                        </div>
-                        <div className="grid grid-cols-2 gap-4">
-                            <div><label>Status</label><select name="status" value={formData.status} onChange={handleChange} className={`${inputClass} bg-white`}><option value="Active">Active</option><option value="Disabled">Disabled</option></select></div>
-                            <div><label>Usage Limit/User</label><input type="number" name="usageLimitPerUser" value={formData.usageLimitPerUser || 1} onChange={handleChange} className={inputClass} /></div>
-                        </div>
-                    </div>
-                    <div className="p-4 bg-gray-50 flex justify-end gap-4">
-                        <button type="button" onClick={onClose} className="border border-gray-300 font-semibold py-2 px-4 rounded-lg">Cancel</button>
-                        <button type="submit" className="bg-secondary text-white font-semibold py-2 px-4 rounded-lg">Save Offer</button>
-                    </div>
-                </form>
-            </Card>
-        </div>
-    )
+        <Modal
+            as="form"
+            title={offer?.id ? 'Edit promotion' : 'New promotion'}
+            description="Use either a percentage or a flat amount."
+            onClose={onClose}
+            onSubmit={(e) => { e.preventDefault(); onSave(formData as Offer); }}
+            footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit">{offer?.id ? 'Save changes' : 'Create promotion'}</Button></>}
+        >
+            <div className="space-y-4">
+                <Field label="Title" htmlFor="offer-title"><input id="offer-title" type="text" name="title" value={(formData as any).title || ''} onChange={handleChange} className={inputCls} placeholder="e.g. Flat 20% off weekend rentals" required /></Field>
+                <Field label="Coupon code" htmlFor="offer-code" hint="Customers enter this at checkout. Leave blank for automatic offers."><input id="offer-code" type="text" name="code" value={formData.code || ''} onChange={handleChange} className={`${inputCls} font-mono uppercase`} placeholder="WEEKEND20" /></Field>
+                <div className="grid grid-cols-2 gap-4">
+                    <Field label="Discount (%)" htmlFor="offer-pct"><input id="offer-pct" type="number" min={0} max={100} name="discountPercent" value={formData.discountPercent || ''} onChange={handleChange} className={inputCls} /></Field>
+                    <Field label="Flat amount (₹)" htmlFor="offer-flat"><input id="offer-flat" type="number" min={0} name="flatAmount" value={formData.flatAmount || ''} onChange={handleChange} className={inputCls} /></Field>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                    <Field label="Status" htmlFor="offer-status"><select id="offer-status" name="status" value={(formData as any).status} onChange={handleChange} className={inputCls}><option value="Active">Active</option><option value="Disabled">Disabled</option></select></Field>
+                    <Field label="Uses per customer" htmlFor="offer-limit"><input id="offer-limit" type="number" min={1} name="usageLimitPerUser" value={(formData as any).usageLimitPerUser || 1} onChange={handleChange} className={inputCls} /></Field>
+                </div>
+            </div>
+        </Modal>
+    );
 };
 
 const OfferManagementPanel: React.FC<{ offers: Offer[]; setOffers: React.Dispatch<React.SetStateAction<Offer[]>> }> = ({ offers, setOffers }) => {
@@ -1475,7 +1156,7 @@ const OfferManagementPanel: React.FC<{ offers: Offer[]; setOffers: React.Dispatc
     const handleAdd = () => { setEditingOffer(null); setIsModalOpen(true); };
     const handleEdit = (offer: Offer) => { setEditingOffer(offer); setIsModalOpen(true); };
     const handleDelete = async (id: string) => {
-        if (window.confirm('Are you sure you want to delete this offer?')) {
+        if (window.confirm('Delete this promotion? Customers will no longer be able to use it.')) {
             await api.admin.deleteOffer(id);
             setOffers(currentOffers => currentOffers.filter(o => o.id !== id));
         }
@@ -1486,238 +1167,170 @@ const OfferManagementPanel: React.FC<{ offers: Offer[]; setOffers: React.Dispatc
             setOffers(prev => prev.map(o => o.id === offer.id ? offer : o));
         } else {
             const newId = `o${Date.now()}`;
-            const newOffer = { ...offer, id: newId, totalUses: 0, descriptionBullets: [], imagePlaceholder: 'https://picsum.photos/seed/new-offer/600/400', applicableCities: ['All'] };
+            const newOffer = { ...offer, id: newId, totalUses: 0, descriptionBullets: [], imagePlaceholder: 'https://picsum.photos/seed/new-offer/600/400', applicableCities: ['All'] } as Offer;
             await api.admin.createOffer(newOffer);
             setOffers(prev => [...prev, newOffer]);
         }
         setIsModalOpen(false);
     };
     const handleToggleStatus = async (id: string) => {
-        const offer = offers.find(o => o.id === id);
+        const offer: any = offers.find(o => o.id === id);
         if (offer) {
             const newStatus = offer.status === 'Active' ? 'Disabled' : 'Active';
             await api.admin.updateOffer(id, { ...offer, status: newStatus });
-            setOffers(prev => prev.map(o => o.id === id ? { ...o, status: newStatus } : o));
+            setOffers(prev => prev.map(o => o.id === id ? { ...o, status: newStatus } as any : o));
         }
     };
 
+    const discountText = (o: Offer) => o.discountPercent ? `${o.discountPercent}% off` : o.flatAmount ? `${formatINR(o.flatAmount)} off` : '—';
+    const activeCount = offers.filter((o: any) => o.status === 'Active').length;
+    const totalUses = offers.reduce((s, o: any) => s + (Number(o.totalUses) || 0), 0);
+
     return (
         <div>
-            <div className="flex justify-between items-center mb-6">
-                <div>
-                    <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Promos & Deals</h1>
-                    <p className="text-gray-600 mt-1">Create and manage discounts.</p>
-                </div>
-                <button onClick={handleAdd} className="bg-secondary text-white font-semibold py-2 px-4 rounded-lg flex items-center gap-2">
-                    <PlusIcon className="w-5 h-5" /> Add Offer
-                </button>
+            <PageHeader title="Promotions" description="Coupon codes and discounts available at checkout." actions={<Button icon={<PlusGlyph />} onClick={handleAdd}>New promotion</Button>} />
+
+            <div className="grid grid-cols-3 gap-4 mb-6">
+                <StatCard label="Active promotions" value={activeCount} icon={<TagGlyph />} tone="success" />
+                <StatCard label="Disabled" value={offers.length - activeCount} icon={<BanIconSmall />} tone="neutral" />
+                <StatCard label="Total redemptions" value={totalUses.toLocaleString('en-IN')} icon={<CheckGlyph />} />
             </div>
 
-            {/* Mobile Card View */}
-            <div className="md:hidden space-y-4">
-                {offers.map(offer => (
-                    <Card key={offer.id} className="p-4 space-y-3">
-                        <div className="flex justify-between items-start">
-                            <div className="font-medium text-text-body pr-4">{offer.title}</div>
-                            <button onClick={() => handleToggleStatus(offer.id)} className={`flex-shrink-0 px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${offer.status === 'Active' ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'}`}>
-                                {offer.status}
-                            </button>
-                        </div>
-                        <div className="border-t border-card pt-2 space-y-1 text-sm">
-                            <div className="flex justify-between"><span className="text-text-muted">Code:</span><span className="font-mono text-secondary">{offer.code || 'N/A'}</span></div>
-                            <div className="flex justify-between"><span className="text-text-muted">Discount:</span><span className="font-semibold text-text-body">{offer.discountPercent ? `${offer.discountPercent}% OFF` : offer.flatAmount ? `₹${offer.flatAmount} OFF` : '—'}</span></div>
-                            <div className="flex justify-between"><span className="text-text-muted">Total Uses:</span><span className="font-medium text-text-body">{offer.totalUses}</span></div>
-                        </div>
-                        <div className="pt-2 border-t border-card flex justify-end gap-4">
-                            <button onClick={() => handleEdit(offer)} className="text-primary hover:underline font-medium text-sm">Edit</button>
-                            <button onClick={() => handleDelete(offer.id)} className="text-error hover:underline font-medium text-sm">Delete</button>
-                        </div>
-                    </Card>
-                ))}
-            </div>
-
-            {/* Desktop Table View */}
-            <div className="hidden md:block">
-                <Card className="overflow-hidden">
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-sm">
-                            <thead className="bg-gray-50/50">
-                                <tr >
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Title</th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Code</th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Discount</th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Status</th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Total Uses</th>
-                                    <th className="px-6 py-3 text-center text-xs font-semibold text-text-muted uppercase tracking-wider min-w-[150px]">Actions</th>
+            <Panel>
+                {offers.length === 0 ? (
+                    <EmptyState icon={<TagGlyph />} title="No promotions yet" description="Create a coupon to reward first-time or repeat riders." action={<Button icon={<PlusGlyph />} onClick={handleAdd}>New promotion</Button>} />
+                ) : (
+                    <div className={table.wrap}>
+                        <table className={table.table}>
+                            <thead className={`${table.thead} border-t-0`}>
+                                <tr>
+                                    <th className={table.th}>Promotion</th>
+                                    <th className={table.th}>Code</th>
+                                    <th className={table.th}>Discount</th>
+                                    <th className={`${table.th} text-right`}>Uses</th>
+                                    <th className={table.th}>Status</th>
+                                    <th className={`${table.th} text-right`}><span className="sr-only">Actions</span></th>
                                 </tr>
                             </thead>
-                            <tbody className="bg-white divide-y divide-card">
-                                {offers.map(offer => (
-                                    <tr key={offer.id}>
-                                        <td className="px-6 py-4 whitespace-nowrap font-medium text-text-body">{offer.title}</td>
-                                        <td className="px-6 py-4 whitespace-nowrap font-mono text-secondary">{offer.code || 'N/A'}</td>
-                                        <td className="px-6 py-4 whitespace-nowrap font-semibold text-text-body">
-                                            {offer.discountPercent ? `${offer.discountPercent}% OFF` : offer.flatAmount ? `₹${offer.flatAmount} OFF` : '—'}
-                                        </td>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <button onClick={() => handleToggleStatus(offer.id)} className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${offer.status === 'Active' ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'}`}>
-                                                {offer.status}
+                            <tbody className={table.tbody}>
+                                {offers.map((offer: any) => (
+                                    <tr key={offer.id} className={table.tr}>
+                                        <td className={`${table.td} font-medium text-slate-900 max-w-xs`}>{offer.title}</td>
+                                        <td className={table.td}>{offer.code ? <span className="font-mono text-xs font-semibold text-slate-800 bg-slate-100 rounded-md px-2 py-1">{offer.code}</span> : <span className="text-xs text-slate-400">Automatic</span>}</td>
+                                        <td className={`${table.td} font-semibold text-slate-900`}>{discountText(offer)}</td>
+                                        <td className={`${table.td} text-right tabular-nums`}>{offer.totalUses ?? 0}</td>
+                                        <td className={table.td}>
+                                            <button onClick={() => handleToggleStatus(offer.id)} title="Click to toggle" className="rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40">
+                                                <Badge tone={offer.status === 'Active' ? 'success' : 'neutral'}>{offer.status}</Badge>
                                             </button>
                                         </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-text-muted">{offer.totalUses}</td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-center font-medium">
-                                            <div className="flex justify-center items-center gap-2">
-                                                <button onClick={() => handleEdit(offer)} className="p-2 text-primary hover:bg-primary/5 rounded-lg transition-all" title="Edit Offer"><PencilAltIcon className="w-5 h-5" /></button>
-                                                <button onClick={() => handleDelete(offer.id)} className="p-2 text-error hover:bg-red-50 rounded-lg transition-all" title="Delete Offer"><TrashIcon className="w-5 h-5" /></button>
-                                            </div>
+                                        <td className={`${table.td} text-right whitespace-nowrap`}>
+                                            <IconButton label="Edit promotion" onClick={() => handleEdit(offer)}><PencilAltIcon /></IconButton>
+                                            <IconButton label="Delete promotion" tone="danger" onClick={() => handleDelete(offer.id)}><TrashIcon /></IconButton>
                                         </td>
                                     </tr>
                                 ))}
                             </tbody>
                         </table>
                     </div>
-                </Card>
-            </div>
+                )}
+            </Panel>
             {isModalOpen && <OfferFormModal offer={editingOffer} onSave={handleSave} onClose={() => setIsModalOpen(false)} />}
         </div>
     );
 };
+const BanIconSmall = () => <BanIcon className="w-5 h-5" />;
+
+/* ================================================================ Enquiries */
+
+const enquiryTone = (s: Enquiry['status']): Tone => s === 'New' ? 'info' : s === 'Read' ? 'neutral' : 'success';
 
 const EnquiryManagementPanel: React.FC<{ enquiries: Enquiry[]; setEnquiries: React.Dispatch<React.SetStateAction<Enquiry[]>> }> = ({ enquiries, setEnquiries }) => {
     const [viewingEnquiry, setViewingEnquiry] = useState<Enquiry | null>(null);
+    const [filter, setFilter] = useState<'all' | Enquiry['status']>('all');
 
     const handleDelete = async (id: string) => {
-        if (window.confirm('Are you sure you want to delete this enquiry?')) {
+        if (window.confirm('Delete this enquiry? This cannot be undone.')) {
             await api.admin.deleteEnquiry(id);
             setEnquiries(currentEnquiries => currentEnquiries.filter(e => e.id !== id));
+            setViewingEnquiry(v => (v?.id === id ? null : v));
         }
     };
 
+    const visible = enquiries.filter(e => filter === 'all' || e.status === filter);
+    const count = (s: Enquiry['status']) => enquiries.filter(e => e.status === s).length;
+
     return (
-        <div className="animate-in fade-in duration-500 max-w-full">
-            <div className="flex justify-between items-center mb-10">
-                <div>
-                    <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Customer Messages</h1>
-                    <p className="text-gray-500 font-medium text-sm">Customer incoming enquries and outreach tracking.</p>
+        <div>
+            <PageHeader title="Enquiries" description="Messages sent through the website contact form." />
+
+            <Panel>
+                <div className="px-5 sm:px-6 py-4">
+                    <Segmented
+                        value={filter}
+                        onChange={setFilter}
+                        options={[{ value: 'all', label: 'All', count: enquiries.length }, { value: 'New', label: 'New', count: count('New') }, { value: 'Read', label: 'Read', count: count('Read') }, { value: 'Archived', label: 'Archived', count: count('Archived') }]}
+                    />
                 </div>
-            </div>
-
-
-            {/* Desktop Table View */}
-            <div className="hidden md:block mt-8">
-                <Card className="overflow-hidden">
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-sm">
-                            <thead className="bg-gray-50/50">
-                                <tr >
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">From</th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Message</th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Status</th>
-                                    <th className="px-6 py-3 text-right text-xs font-semibold text-text-muted uppercase tracking-wider">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-gray-50">
-                                {enquiries.map(enquiry => (
-                                    <tr key={enquiry.id} className="hover:bg-gray-50/30 transition-colors group">
-                                        <td className="px-8 py-5 whitespace-nowrap">
-                                            <div className="flex items-center gap-4">
-                                                <div className="w-12 h-12 rounded-2xl bg-primary/5 flex items-center justify-center text-primary font-black text-base italic border border-primary/10">
-                                                    {enquiry.name.charAt(0).toUpperCase()}
-                                                </div>
-                                                <div>
-                                                    <div className="text-base font-black text-text-body italic tracking-tight">{enquiry.name}</div>
-                                                    <div className="text-[10px] text-gray-400 font-bold">{enquiry.email}</div>
-                                                </div>
-                                            </div>
-                                        </td>
-                                        <td className="px-8 py-5 max-w-sm">
-                                            <p className="text-gray-500 text-xs font-medium truncate italic leading-relaxed">"{enquiry.message}"</p>
-                                        </td>
-                                        <td className="px-8 py-5 whitespace-nowrap">
-                                            <span className={`px-3 py-1 text-[9px] font-black rounded-lg border-2 uppercase tracking-widest ${enquiry.status === 'New' ? 'border-primary/20 bg-primary/10 text-primary' :
-                                                enquiry.status === 'Read' ? 'border-gray-100 bg-gray-50 text-gray-400' : 'border-emerald-100 bg-emerald-50 text-emerald-600'
-                                                }`}>{enquiry.status}</span>
-                                        </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-right font-medium">
-                                            <div className="flex justify-end gap-1">
-                                                <button onClick={() => setViewingEnquiry(enquiry)} className="p-2 text-primary hover:bg-primary/5 rounded-lg transition-all" title="View Payload"><EyeIcon className="w-5 h-5" /></button>
-                                                <button onClick={() => handleDelete(enquiry.id)} className="p-2 text-error hover:bg-red-50 rounded-lg transition-all" title="Delete Message"><TrashIcon className="w-5 h-5" /></button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                </Card>
-            </div>
-
-            {/* Mobile Cards */}
-            <div className="lg:hidden grid grid-cols-1 md:grid-cols-2 gap-4">
-                {enquiries.map(enquiry => (
-                    <Card key={enquiry.id} className="p-6 border-none shadow-lg rounded-[28px] group hover:shadow-2xl transition-all duration-500 bg-white" onClick={() => setViewingEnquiry(enquiry)}>
-                        <div className="flex justify-between items-start mb-6">
-                            <div className="flex items-center gap-4">
-                                <div className="w-12 h-12 rounded-2xl bg-primary shadow-lg shadow-primary/20 flex items-center justify-center text-white font-black text-lg italic">
-                                    {enquiry.name.charAt(0).toUpperCase()}
+                {visible.length === 0 ? (
+                    <EmptyState icon={<ChatGlyph />} title={enquiries.length ? 'No enquiries in this view' : 'No enquiries yet'} description="Messages from the contact form will appear here." />
+                ) : (
+                    <ul className="divide-y divide-slate-100 border-t border-slate-100">
+                        {visible.map(enquiry => (
+                            <li key={enquiry.id}>
+                                <div className="flex items-start gap-4 px-5 sm:px-6 py-4 hover:bg-slate-50/70 transition-colors">
+                                    <Avatar name={enquiry.name} />
+                                    <button className="flex-1 min-w-0 text-left" onClick={() => setViewingEnquiry(enquiry)}>
+                                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                            <span className={`text-sm ${enquiry.status === 'New' ? 'font-semibold text-slate-900' : 'font-medium text-slate-800'}`}>{enquiry.name}</span>
+                                            <span className="text-xs text-slate-500">{enquiry.email}</span>
+                                            {enquiry.city && <span className="text-xs text-slate-400">· {enquiry.city}</span>}
+                                        </div>
+                                        <p className="mt-1 text-[13.5px] text-slate-600 line-clamp-2">{enquiry.message}</p>
+                                    </button>
+                                    <div className="flex flex-col items-end gap-2 shrink-0">
+                                        <span className="text-xs text-slate-400 whitespace-nowrap">{formatDate(enquiry.receivedAt)}</span>
+                                        <div className="flex items-center gap-1">
+                                            <Badge tone={enquiryTone(enquiry.status)}>{enquiry.status}</Badge>
+                                            <IconButton label="View enquiry" onClick={() => setViewingEnquiry(enquiry)}><EyeIcon /></IconButton>
+                                            <IconButton label="Delete enquiry" tone="danger" onClick={() => handleDelete(enquiry.id)}><TrashIcon /></IconButton>
+                                        </div>
+                                    </div>
                                 </div>
-                                <div>
-                                    <h4 className="text-lg font-black text-text-body italic tracking-tight leading-none mb-1">{enquiry.name}</h4>
-                                    <p className="text-[10px] text-gray-400 font-bold truncate max-w-[140px]">{enquiry.email}</p>
-                                </div>
-                            </div>
-                            <span className={`text-[9px] font-black px-2.5 py-1 rounded-lg border-2 uppercase tracking-widest ${enquiry.status === 'New' ? 'border-primary/20 bg-primary/10 text-primary' : 'border-gray-100 bg-gray-50 text-gray-400'}`}>{enquiry.status}</span>
-                        </div>
-                        <div className="bg-gray-50 p-4 rounded-2xl mb-6 border border-gray-100/50">
-                            <p className="text-xs text-gray-500 line-clamp-3 italic leading-relaxed">"{enquiry.message}"</p>
-                        </div>
-                        <div className="flex gap-3">
-                            <button className="flex-1 bg-primary text-white text-[10px] font-black uppercase tracking-[0.2em] py-4 rounded-xl shadow-lg shadow-primary/10 active:scale-95 transition-all">Interrogate</button>
-                            <button onClick={(e) => { e.stopPropagation(); handleDelete(enquiry.id); }} className="p-4 bg-red-50 text-error rounded-xl hover:bg-red-100 transition-colors"><TrashIcon className="w-5 h-5" /></button>
-                        </div>
-                    </Card>
-                ))}
-            </div>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </Panel>
 
             {viewingEnquiry && (
-                <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-                    <Card className="w-full max-w-lg shadow-2xl rounded-[32px] overflow-hidden border-none animate-in zoom-in-95 duration-300">
-                        <div className="p-8 border-b border-gray-50 flex justify-between items-center bg-white">
-                            <div>
-                                <h2 className="text-2xl font-black text-text-body tracking-tight uppercase italic leading-none">Transmission Intel</h2>
-                                <p className="text-[10px] font-black text-gray-400 uppercase tracking-[0.2em] mt-2">Source Origin: {viewingEnquiry.name}</p>
-                            </div>
-                            <button onClick={() => setViewingEnquiry(null)} className="p-2 hover:bg-gray-100 rounded-full transition-colors"><XIcon className="w-6 h-6 text-gray-400" /></button>
-                        </div>
-                        <div className="p-6 sm:p-8 space-y-6 bg-white overflow-x-hidden">
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="bg-gray-50 p-5 rounded-2xl border border-gray-100">
-                                    <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Electronic Mail</span>
-                                    <span className="text-sm font-bold text-text-body break-all">{viewingEnquiry.email}</span>
-                                </div>
-                                <div className="bg-gray-50 p-5 rounded-2xl border border-gray-100">
-                                    <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Secure Comms Alias</span>
-                                    <span className="text-sm font-bold text-text-body">{viewingEnquiry.phone}</span>
-                                </div>
-                            </div>
-                            <div>
-                                <span className="text-[10px] font-black text-primary uppercase tracking-widest block mb-3 ml-1">Encrypted Payload</span>
-                                <div className="bg-gray-50 p-8 rounded-[28px] border-2 border-dashed border-gray-200">
-                                    <p className="text-sm text-gray-600 italic leading-relaxed whitespace-pre-wrap font-medium">"{viewingEnquiry.message}"</p>
-                                </div>
-                            </div>
-                        </div>
-                        <div className="p-6 bg-gray-50 flex justify-end">
-                            <button onClick={() => setViewingEnquiry(null)} className="bg-primary text-white font-bold py-4 px-12 rounded-xl text-[10px] uppercase tracking-[0.2em] shadow-xl shadow-primary/20 transition-all active:scale-95">Declassify</button>
-                        </div>
-                    </Card>
-                </div>
+                <Modal
+                    title={viewingEnquiry.name}
+                    description={`Received ${formatDate(viewingEnquiry.receivedAt, true)}`}
+                    onClose={() => setViewingEnquiry(null)}
+                    footer={<>
+                        <Button variant="secondary" onClick={() => setViewingEnquiry(null)}>Close</Button>
+                        {viewingEnquiry.email && <a href={`mailto:${viewingEnquiry.email}`} className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl bg-brand text-white text-sm font-semibold hover:bg-brand-dark transition-colors">Reply by email</a>}
+                    </>}
+                >
+                    <dl className="grid grid-cols-2 gap-4 mb-5">
+                        <div className="rounded-xl bg-slate-50 p-3.5"><dt className="text-xs text-slate-500">Email</dt><dd className="mt-0.5 text-sm font-medium text-slate-900 break-all">{viewingEnquiry.email || '—'}</dd></div>
+                        <div className="rounded-xl bg-slate-50 p-3.5"><dt className="text-xs text-slate-500">Phone</dt><dd className="mt-0.5 text-sm font-medium text-slate-900">{viewingEnquiry.phone ? <a className="hover:text-brand" href={`tel:${viewingEnquiry.phone}`}>{viewingEnquiry.phone}</a> : '—'}</dd></div>
+                    </dl>
+                    <p className="text-xs font-medium text-slate-500 mb-2">Message</p>
+                    <p className="text-sm leading-relaxed text-slate-800 whitespace-pre-wrap rounded-xl border border-slate-200 p-4">{viewingEnquiry.message}</p>
+                </Modal>
             )}
         </div>
     );
 };
 
+/* ================================================================ Reviews */
+
+const reviewTone = (s: Review['status']): Tone => s === 'Approved' ? 'success' : s === 'Rejected' ? 'danger' : 'warning';
+
 const ReviewManagementPanel: React.FC<{ reviews: Review[]; setReviews: React.Dispatch<React.SetStateAction<Review[]>> }> = ({ reviews, setReviews }) => {
+    const [filter, setFilter] = useState<'all' | Review['status']>('all');
 
     const handleStatusChange = async (id: string, status: Review['status']) => {
         await api.admin.updateReview(id, { status });
@@ -1725,7 +1338,7 @@ const ReviewManagementPanel: React.FC<{ reviews: Review[]; setReviews: React.Dis
     };
 
     const handleDelete = async (id: string) => {
-        if (window.confirm('Are you sure you want to permanently delete this review?')) {
+        if (window.confirm('Permanently delete this review?')) {
             await api.admin.deleteReview(id);
             setReviews(currentReviews => currentReviews.filter(r => r.id !== id));
         }
@@ -1736,108 +1349,61 @@ const ReviewManagementPanel: React.FC<{ reviews: Review[]; setReviews: React.Dis
             alert('Cannot block user: No User ID associated.');
             return;
         }
-        if (window.confirm(`Are you sure you want to block this user (ID: ${userId})? This will delete all their reviews.`)) {
-            // In a real app, you'd add the user ID to a blocklist.
-            // Here, we'll just remove all their reviews for simulation.
+        if (window.confirm(`Block this user (ID: ${userId})? All of their reviews will be removed.`)) {
             setReviews(currentReviews => currentReviews.filter(r => r.userId !== userId));
             alert(`User ${userId} blocked and their reviews have been removed.`);
         }
     };
 
-    const getStatusColor = (status: Review['status']) => {
-        switch (status) {
-            case 'Approved': return 'bg-green-100 text-green-800';
-            case 'Rejected': return 'bg-red-100 text-red-800';
-            case 'Pending':
-            default: return 'bg-yellow-100 text-yellow-800';
-        }
-    };
+    const visible = reviews.filter(r => filter === 'all' || r.status === filter);
+    const count = (s: Review['status']) => reviews.filter(r => r.status === s).length;
+    const avg = reviews.length ? (reviews.reduce((s, r) => s + (Number(r.rating) || 0), 0) / reviews.length) : 0;
 
     return (
         <div>
-            <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Customer Reviews</h1>
-            <p className="text-gray-600 mt-1">Approve, reject, or delete customer feedback.</p>
+            <PageHeader title="Reviews" description="Approve customer reviews before they appear on the website." />
 
-            {/* Mobile Card View */}
-            <div className="md:hidden space-y-4 mt-8">
-                {reviews.map(review => (
-                    <Card key={review.id} className="p-4 space-y-3">
-                        <div className="flex justify-between items-start">
-                            <div>
-                                <div className="font-medium text-text-body">{review.name}</div>
-                                <div className="flex items-center text-sm">
-                                    {review.rating} <StarIcon className="w-4 h-4 text-yellow-400 ml-1" />
+            <div className="grid grid-cols-3 gap-4 mb-6">
+                <StatCard label="Average rating" value={reviews.length ? <span className="inline-flex items-center gap-2">{avg.toFixed(1)}<Stars rating={avg} /></span> : '—'} icon={<StarGlyph />} tone="warning" />
+                <StatCard label="Awaiting approval" value={count('Pending')} icon={<ClockGlyph />} tone="info" onClick={() => setFilter('Pending')} />
+                <StatCard label="Published" value={count('Approved')} icon={<CheckGlyph />} tone="success" onClick={() => setFilter('Approved')} />
+            </div>
+
+            <Panel>
+                <div className="px-5 sm:px-6 py-4">
+                    <Segmented value={filter} onChange={setFilter} options={[{ value: 'all', label: 'All', count: reviews.length }, { value: 'Pending', label: 'Pending', count: count('Pending') }, { value: 'Approved', label: 'Approved', count: count('Approved') }, { value: 'Rejected', label: 'Rejected', count: count('Rejected') }]} />
+                </div>
+                {visible.length === 0 ? (
+                    <EmptyState icon={<StarGlyph />} title={reviews.length ? 'No reviews in this view' : 'No reviews yet'} description="Customer reviews submitted after a ride will appear here." />
+                ) : (
+                    <ul className="divide-y divide-slate-100 border-t border-slate-100">
+                        {visible.map(review => (
+                            <li key={review.id} className="flex flex-col sm:flex-row sm:items-start gap-4 px-5 sm:px-6 py-4">
+                                <Avatar name={review.name} />
+                                <div className="flex-1 min-w-0">
+                                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                        <span className="text-sm font-semibold text-slate-900">{review.name}</span>
+                                        <Stars rating={review.rating} />
+                                        <Badge tone={reviewTone(review.status)}>{review.status}</Badge>
+                                    </div>
+                                    <p className="mt-1.5 text-[13.5px] leading-relaxed text-slate-600">{review.text}</p>
                                 </div>
-                            </div>
-                            <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${getStatusColor(review.status)}`}>
-                                {review.status}
-                            </span>
-                        </div>
-                        <p className="text-sm text-text-muted pt-2 border-t border-card">{review.text}</p>
-                        <div className="pt-2 border-t border-card flex flex-wrap justify-end gap-x-4 gap-y-2">
-                            {review.status !== 'Approved' && <button onClick={() => handleStatusChange(review.id, 'Approved')} className="text-green-600 hover:underline font-medium text-sm">Approve</button>}
-                            {review.status !== 'Rejected' && <button onClick={() => handleStatusChange(review.id, 'Rejected')} className="text-yellow-600 hover:underline font-medium text-sm">Reject</button>}
-                            <button onClick={() => handleDelete(review.id)} className="text-error hover:underline font-medium text-sm">Delete</button>
-                            <button onClick={() => handleBlockUser(review.userId)} className="text-error hover:underline font-medium text-sm">Block User</button>
-                        </div>
-                    </Card>
-                ))}
-            </div>
-
-            {/* Desktop Table View */}
-            <div className="hidden md:block mt-8">
-                <Card className="overflow-hidden">
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-sm">
-                            <thead className="bg-gray-50/50">
-                                <tr >
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Reviewer</th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Review</th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Rating</th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Status</th>
-                                    <th className="px-6 py-3 text-center text-xs font-semibold text-text-muted uppercase tracking-wider min-w-[200px]">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody className="bg-white divide-y divide-card">
-                                {reviews.map(review => (
-                                    <tr key={review.id}>
-                                        <td className="px-6 py-4 whitespace-nowrap font-medium text-text-body">{review.name}</td>
-                                        <td className="px-6 py-4 max-w-sm text-text-muted truncate">
-                                            {review.text}
-                                        </td>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <div className="flex items-center">
-                                                {review.rating} <StarIcon className="w-4 h-4 text-yellow-400 ml-1" />
-                                            </div>
-                                        </td>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${getStatusColor(review.status)}`}>
-                                                {review.status}
-                                            </span>
-                                        </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-center font-medium">
-                                            <div className="flex justify-center items-center gap-1">
-                                                {review.status !== 'Approved' && (
-                                                    <button onClick={() => handleStatusChange(review.id, 'Approved')} className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg transition-all" title="Approve Review"><CheckCircleIcon className="w-5 h-5" /></button>
-                                                )}
-                                                {review.status !== 'Rejected' && (
-                                                    <button onClick={() => handleStatusChange(review.id, 'Rejected')} className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg transition-all" title="Reject Review"><BanIcon className="w-5 h-5" /></button>
-                                                )}
-                                                <button onClick={() => handleDelete(review.id)} className="p-1.5 text-error hover:bg-red-50 rounded-lg transition-all" title="Delete Review"><TrashIcon className="w-5 h-5" /></button>
-                                                <button onClick={() => handleBlockUser(review.userId)} className="p-1.5 text-red-800 hover:bg-red-100 rounded-lg transition-all" title="Block User"><XIcon className="w-5 h-5" /></button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                </Card>
-            </div>
+                                <div className="flex items-center gap-1 shrink-0">
+                                    {review.status !== 'Approved' && <Button size="sm" variant="secondary" icon={<CheckCircleIcon />} onClick={() => handleStatusChange(review.id, 'Approved')}>Approve</Button>}
+                                    {review.status !== 'Rejected' && <IconButton label="Reject review" tone="warning" onClick={() => handleStatusChange(review.id, 'Rejected')}><BanIcon /></IconButton>}
+                                    <IconButton label="Delete review" tone="danger" onClick={() => handleDelete(review.id)}><TrashIcon /></IconButton>
+                                    <IconButton label="Block user" tone="danger" onClick={() => handleBlockUser(review.userId)}><XIcon /></IconButton>
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </Panel>
         </div>
     );
 };
 
+/* ================================================================ Website content */
 
 const ContentManagementPanel: React.FC<{ siteContent: SiteContent, setSiteContent: React.Dispatch<React.SetStateAction<SiteContent>> }> = ({ siteContent, setSiteContent }) => {
     const [content, setContent] = useState(siteContent);
@@ -1848,6 +1414,8 @@ const ContentManagementPanel: React.FC<{ siteContent: SiteContent, setSiteConten
         setContent(siteContent);
     }, [siteContent]);
 
+    const isDirty = JSON.stringify(content.home) !== JSON.stringify(siteContent.home);
+
     const handleSave = async () => {
         setIsSaving(true);
         setSaveStatus('idle');
@@ -1855,7 +1423,7 @@ const ContentManagementPanel: React.FC<{ siteContent: SiteContent, setSiteConten
             await api.admin.updateSiteContent(content);
             setSiteContent(content);
             setSaveStatus('success');
-            setTimeout(() => setSaveStatus('idle'), 3000); // Clear success message after 3s
+            setTimeout(() => setSaveStatus('idle'), 3000);
         } catch (error) {
             console.error("Failed to save content", error);
             setSaveStatus('error');
@@ -1869,122 +1437,54 @@ const ContentManagementPanel: React.FC<{ siteContent: SiteContent, setSiteConten
         setContent(prev => ({ ...prev, home: { ...prev.home, [name]: value } }));
     };
 
+    const subtitleLength = content.home.heroSubtitle?.length || 0;
+
     return (
-        <div className="animate-fade-in max-w-4xl">
-            <div className="mb-8">
-                <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Website Content</h1>
-                <p className="text-gray-500 mt-2 text-sm leading-relaxed max-w-2xl">
-                    Manage the text content displayed across your website. Changes made here will be reflected instantly on the public-facing pages.
-                </p>
+        <div className="max-w-5xl">
+            <PageHeader title="Website content" description="Edit the headline and introduction on the public home page. Changes go live when you publish." />
+
+            <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
+                <Panel className="lg:col-span-3">
+                    <PanelHeader title="Home page hero" description="The first thing visitors read." />
+                    <div className="px-5 sm:px-6 pb-6 space-y-5">
+                        <Field label="Headline" htmlFor="content-title" hint={<>Use <code className="font-mono text-[11px] bg-slate-100 text-slate-700 rounded px-1 py-0.5">[city]</code> to insert the visitor's city.</>}>
+                            <input type="text" id="content-title" name="heroTitleTemplate" value={content.home.heroTitleTemplate} onChange={handleHomeChange} className={inputCls} placeholder="Rent a bike in [city]" />
+                        </Field>
+                        <Field label="Subtitle" htmlFor="content-subtitle" hint={<span className={subtitleLength > 150 ? 'text-amber-600' : ''}>{subtitleLength} characters · aim for under 150</span>}>
+                            <textarea id="content-subtitle" name="heroSubtitle" rows={4} value={content.home.heroSubtitle} onChange={handleHomeChange} className={textareaCls} placeholder="Hourly, daily and monthly rentals…" />
+                        </Field>
+                    </div>
+                </Panel>
+
+                <Panel className="lg:col-span-2 overflow-hidden">
+                    <PanelHeader title="Preview" description="Approximate look on the home page" />
+                    <div className="mx-5 sm:mx-6 mb-6 rounded-xl bg-gradient-to-br from-brand to-brand-dark p-6 text-white">
+                        <p className="font-heading text-xl font-bold leading-snug">{(content.home.heroTitleTemplate || 'Your headline').replace(/\[city\]/gi, 'Bangalore')}</p>
+                        <p className="mt-2 text-sm text-white/75 leading-relaxed">{content.home.heroSubtitle || 'Your subtitle'}</p>
+                        <span className="mt-4 inline-flex h-9 items-center rounded-lg bg-white px-3.5 text-xs font-semibold text-brand">Find a bike</span>
+                    </div>
+                </Panel>
             </div>
 
-            <div className="space-y-6">
-                {/* Home Page Section */}
-                <Card className="overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-shadow duration-300">
-                    <div className="bg-gray-50/50 border-b border-gray-100 px-6 py-4">
-                        <h2 className="text-lg font-bold text-gray-800 flex items-center gap-2">
-                            <DocumentCheckIcon className="w-5 h-5 text-primary" />
-                            Home Page Content
-                        </h2>
-                        <p className="text-xs text-gray-500 mt-1">Configure the main headlines and introductory text.</p>
-                    </div>
-
-                    <div className="p-6 space-y-6">
-                        {/* Hero Title */}
-                        <div className="group">
-                            <label htmlFor="content-title" className="block text-xs font-black uppercase tracking-widest text-gray-700 mb-2 transition-colors group-focus-within:text-primary">
-                                Hero Title Template
-                            </label>
-                            <div className="relative">
-                                <input
-                                    type="text"
-                                    id="content-title"
-                                    name="heroTitleTemplate"
-                                    value={content.home.heroTitleTemplate}
-                                    onChange={handleHomeChange}
-                                    className="w-full px-4 py-3 bg-white border border-gray-200 rounded-xl text-gray-800 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all pr-12"
-                                    placeholder="Enter hero title..."
-                                />
-                                <div className="absolute right-3 top-1/2 -translate-y-1/2 opacity-0 group-focus-within:opacity-100 transition-opacity">
-                                    <PencilAltIcon className="w-4 h-4 text-primary" />
-                                </div>
-                            </div>
-                            <p className="text-[11px] text-gray-400 mt-2 font-medium">Tip: Use <code className="bg-gray-100 text-primary px-1.5 py-0.5 rounded text-[10px] mx-1">[city]</code> as a dynamic placeholder for the user's location.</p>
-                        </div>
-
-                        {/* Hero Subtitle */}
-                        <div className="group">
-                            <label htmlFor="content-subtitle" className="block text-xs font-black uppercase tracking-widest text-gray-700 mb-2 transition-colors group-focus-within:text-primary">
-                                Hero Subtitle Description
-                            </label>
-                            <textarea
-                                id="content-subtitle"
-                                name="heroSubtitle"
-                                rows={4}
-                                value={content.home.heroSubtitle}
-                                onChange={handleHomeChange}
-                                className="w-full px-4 py-3 bg-white border border-gray-200 rounded-xl text-gray-800 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all resize-none"
-                                placeholder="Write a compelling subtitle that describes your service..."
-                            />
-                            <div className="flex justify-between items-center mt-2">
-                                <p className="text-[11px] text-gray-400 font-medium">Keep it concise and engaging. Supported on all devices.</p>
-                                <span className={`text-[10px] font-bold ${content.home.heroSubtitle.length > 150 ? 'text-amber-500' : 'text-gray-400'}`}>
-                                    {content.home.heroSubtitle.length} chars
-                                </span>
-                            </div>
-                        </div>
-                    </div>
-                </Card>
-
-                {/* Save Bar */}
-                <div className="sticky bottom-4 z-10 flex items-center justify-between p-4 bg-white/90 backdrop-blur-xl border border-gray-200 rounded-2xl shadow-premium animate-in slide-in-from-bottom-4">
-                    <div className="flex items-center gap-3">
-                        {saveStatus === 'success' && (
-                            <div className="flex items-center gap-2 text-emerald-600 bg-emerald-50 px-3 py-1.5 rounded-lg text-sm font-bold animate-in fade-in zoom-in duration-300">
-                                <DocumentCheckIcon className="w-4 h-4" />
-                                Content successfully published
-                            </div>
-                        )}
-                        {saveStatus === 'error' && (
-                            <div className="flex items-center gap-2 text-red-600 bg-red-50 px-3 py-1.5 rounded-lg text-sm font-bold animate-in fade-in zoom-in duration-300">
-                                <XIcon className="w-4 h-4" />
-                                Save failed. Check permissions (RLS).
-                            </div>
-                        )}
-                        {saveStatus === 'idle' && !isSaving && (
-                            <span className="text-gray-400 text-xs font-medium pl-2 hidden sm:block">All changes are drafted locally until saved.</span>
-                        )}
-                    </div>
-
-                    <button
-                        onClick={handleSave}
-                        disabled={isSaving}
-                        className={`
-                            flex items-center gap-2 py-2.5 px-6 rounded-xl font-bold text-sm tracking-wide transition-all active:scale-95
-                            ${isSaving ? 'bg-primary/70 cursor-wait text-white select-none' : 'bg-primary text-white hover:shadow-lg hover:shadow-primary/30'}
-                        `}
-                    >
-                        {isSaving ? (
-                            <>
-                                <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                                Saving...
-                            </>
-                        ) : (
-                            <>
-                                <DocumentCheckIcon className="w-4 h-4" />
-                                Publish Changes
-                            </>
-                        )}
-                    </button>
+            <div className="sticky bottom-4 z-10 mt-6 flex items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white/95 backdrop-blur px-5 py-3.5 shadow-lg">
+                <p className="text-sm">
+                    {saveStatus === 'success' && <span className="text-emerald-700 font-medium">Published — the home page is updated.</span>}
+                    {saveStatus === 'error' && <span className="text-rose-600 font-medium">Couldn't publish. Check your admin permissions and try again.</span>}
+                    {saveStatus === 'idle' && <span className="text-slate-500">{isDirty ? 'You have unpublished changes.' : 'Everything is published.'}</span>}
+                </p>
+                <div className="flex gap-2">
+                    {isDirty && <Button variant="ghost" onClick={() => setContent(siteContent)} disabled={isSaving}>Discard</Button>}
+                    <Button onClick={handleSave} disabled={isSaving || !isDirty}>{isSaving ? <><Spinner className="w-4 h-4 border-white/30 border-t-white" /> Publishing…</> : 'Publish changes'}</Button>
                 </div>
             </div>
         </div>
     );
 };
 
+/* ================================================================ Admin users */
+
 const UserFormModal: React.FC<{ user: Partial<AdminUser> | null; onSave: (userData: AdminUser) => void; onClose: () => void }> = ({ user, onSave, onClose }) => {
     const [formData, setFormData] = useState<Partial<AdminUser>>(user || { name: '', email: '', role: adminRoles.supportStaff });
-    const inputClass = "w-full p-2 bg-white border border-input rounded-lg mt-1 focus:outline-none focus:ring-2 focus:ring-secondary/50 focus:border-input-focus";
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
         const { name, value } = e.target;
@@ -1996,29 +1496,24 @@ const UserFormModal: React.FC<{ user: Partial<AdminUser> | null; onSave: (userDa
         }
     };
 
-    const handleSubmit = (e: React.FormEvent) => {
-        e.preventDefault();
-        onSave(formData as AdminUser);
-    };
-
     return (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-            <Card className="w-full max-w-lg">
-                <form onSubmit={handleSubmit}>
-                    <div className="p-6 border-b flex justify-between items-center"><h2 className="text-xl font-bold">{user?.id ? 'Edit' : 'Add'} User</h2><button type="button" onClick={onClose}><XIcon className="w-6 h-6" /></button></div>
-                    <div className="p-6 space-y-4">
-                        <div><label>Full Name</label><input type="text" name="name" value={formData.name} onChange={handleChange} className={inputClass} /></div>
-                        <div><label>Email</label><input type="email" name="email" value={formData.email} onChange={handleChange} className={inputClass} /></div>
-                        <div><label>Password</label><input type="password" name="passwordHash" placeholder={user?.id ? "Enter new password to change" : "Enter password"} onChange={handleChange} className={inputClass} /></div>
-                        <div><label>Role</label><select name="role" value={formData.role?.name} onChange={handleChange} className={`${inputClass} bg-white`}>{Object.values(adminRoles).map(r => <option key={r.id}>{r.name}</option>)}</select></div>
-                    </div>
-                    <div className="p-4 bg-gray-50 flex justify-end gap-4"><button type="button" onClick={onClose} className="border border-gray-300 font-semibold py-2 px-4 rounded-lg">Cancel</button><button type="submit" className="bg-secondary text-white font-semibold py-2 px-4 rounded-lg">Save User</button></div>
-                </form>
-            </Card>
-        </div>
+        <Modal
+            as="form"
+            title={user?.id ? `Edit ${user.name}` : 'Invite admin user'}
+            description={user?.id ? 'Leave the password blank to keep the current one.' : 'They can sign in at /admin-login with these details.'}
+            onClose={onClose}
+            onSubmit={(e) => { e.preventDefault(); onSave(formData as AdminUser); }}
+            footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit">{user?.id ? 'Save changes' : 'Create user'}</Button></>}
+        >
+            <div className="space-y-4">
+                <Field label="Full name" htmlFor="u-name"><input id="u-name" type="text" name="name" value={formData.name} onChange={handleChange} className={inputCls} required /></Field>
+                <Field label="Email" htmlFor="u-email"><input id="u-email" type="email" name="email" value={formData.email} onChange={handleChange} className={inputCls} required /></Field>
+                <Field label={user?.id ? 'New password' : 'Password'} htmlFor="u-pass"><input id="u-pass" type="password" name="passwordHash" autoComplete="new-password" placeholder={user?.id ? 'Leave blank to keep current' : 'At least 8 characters'} onChange={handleChange} className={inputCls} /></Field>
+                <Field label="Role" htmlFor="u-role"><select id="u-role" name="role" value={formData.role?.name} onChange={handleChange} className={inputCls}>{Object.values(adminRoles).map(r => <option key={r.id}>{r.name}</option>)}</select></Field>
+            </div>
+        </Modal>
     );
 };
-
 
 const UserManagementPanel: React.FC<{ adminUsers: AdminUser[]; setAdminUsers: React.Dispatch<React.SetStateAction<AdminUser[]>> }> = ({ adminUsers, setAdminUsers }) => {
     const [isModalOpen, setIsModalOpen] = useState(false);
@@ -2027,34 +1522,26 @@ const UserManagementPanel: React.FC<{ adminUsers: AdminUser[]; setAdminUsers: Re
     const handleAdd = () => { setEditingUser(null); setIsModalOpen(true); };
     const handleEdit = (user: AdminUser) => { setEditingUser(user); setIsModalOpen(true); };
     const handleDelete = (id: string) => {
-        if (window.confirm('Are you sure you want to delete this user?')) {
+        if (window.confirm('Remove this user from the list?')) {
             setAdminUsers(currentUsers => currentUsers.filter(u => u.id !== id));
         }
     };
     const handleSave = async (user: AdminUser) => {
         try {
             if (user.id) {
-                // Update role? We don't have update user endpoint yet fully fleshed out for name/email change in auth
-                // But we can update role?
-                // For now, let's just handle password reset if provided
                 if (user.passwordHash) {
-                    await api.admin.resetUserPassword(user.user_id || user.id, user.passwordHash); // passwordHash field here holds plain text new password
+                    await api.admin.resetUserPassword(user.user_id || user.id, user.passwordHash); // passwordHash holds the plain-text new password here
                     alert('Password updated successfully');
                 }
-
-                // Refresh list
                 const users = await api.admin.getAdminUsers();
                 setAdminUsers(users);
             } else {
-                // Create New
-                const res = await api.admin.createAdminUser({
+                await api.admin.createAdminUser({
                     email: user.email,
-                    password: user.passwordHash, // temporary holding plain password
+                    password: user.passwordHash,
                     name: user.name,
                     role: user.role.id
                 });
-
-                // Refresh list
                 const users = await api.admin.getAdminUsers();
                 setAdminUsers(users);
             }
@@ -2066,75 +1553,55 @@ const UserManagementPanel: React.FC<{ adminUsers: AdminUser[]; setAdminUsers: Re
 
     return (
         <div>
-            <div className="flex justify-between items-center mb-6">
-                <div>
-                    <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Staff Access</h1>
-                    <p className="text-gray-600 mt-1">Manage administrators and their permissions.</p>
-                </div>
-                <button onClick={handleAdd} className="bg-secondary text-white font-semibold py-2 px-4 rounded-lg flex items-center gap-2"><PlusIcon className="w-5 h-5" /> Add New User</button>
-            </div>
-
-            {/* Mobile Card View */}
-            <div className="md:hidden space-y-4 mt-8">
-                {adminUsers.map(u => (
-                    <Card key={u.id} className="p-4 space-y-3">
-                        <div className="flex justify-between items-start">
-                            <div>
-                                <div className="text-text-body font-medium">{u.name}</div>
-                                <div className="text-text-muted text-sm">{u.email}</div>
-                            </div>
-                            <span className="bg-primary/10 text-primary px-2 py-1 rounded-full text-xs font-medium">{u.role.name}</span>
-                        </div>
-                        <div className="pt-2 border-t border-card flex justify-end gap-4">
-                            <button onClick={() => handleEdit(u)} className="text-primary hover:underline font-medium text-sm">Edit</button>
-                            <button onClick={() => handleDelete(u.id)} className="text-error hover:underline font-medium text-sm">Delete</button>
-                        </div>
-                    </Card>
-                ))}
-            </div>
-
-            {/* Desktop Table View */}
-            <div className="hidden md:block mt-8">
-                <Card className="overflow-hidden">
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-sm">
-                            <thead className="bg-gray-50/50">
-                                <tr >
-                                    <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Name</th>
-                                    <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Email</th>
-                                    <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Role</th>
-                                    <th scope="col" className="px-6 py-3 text-center text-xs font-semibold text-text-muted uppercase tracking-wider min-w-[150px]">Actions</th>
+            <PageHeader title="Admin users" description="People who can sign in to this console, and what they can do." actions={<Button icon={<PlusGlyph />} onClick={handleAdd}>Add user</Button>} />
+            <Panel>
+                {adminUsers.length === 0 ? (
+                    <EmptyState icon={<UsersGlyph />} title="No admin users listed" action={<Button icon={<PlusGlyph />} onClick={handleAdd}>Add user</Button>} />
+                ) : (
+                    <div className={table.wrap}>
+                        <table className={table.table}>
+                            <thead className={`${table.thead} border-t-0`}>
+                                <tr>
+                                    <th className={table.th}>User</th>
+                                    <th className={table.th}>Role</th>
+                                    <th className={`${table.th} text-right`}><span className="sr-only">Actions</span></th>
                                 </tr>
                             </thead>
-                            <tbody className="bg-white divide-y divide-card">
+                            <tbody className={table.tbody}>
                                 {adminUsers.map(u => (
-                                    <tr key={u.id}>
-                                        <td className="px-6 py-4 whitespace-nowrap text-text-body font-medium">{u.name}</td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-text-muted">{u.email}</td>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <span className="bg-primary/10 text-primary px-2 py-1 rounded-full text-xs font-medium">{u.role.name}</span>
-                                        </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-center font-medium">
-                                            <div className="flex justify-center items-center gap-2">
-                                                <button onClick={() => handleEdit(u)} className="p-2 text-primary hover:bg-primary/5 rounded-lg transition-all" title="Edit User"><PencilAltIcon className="w-5 h-5" /></button>
-                                                <button onClick={() => handleDelete(u.id)} className="p-2 text-error hover:bg-red-50 rounded-lg transition-all" title="Delete User"><TrashIcon className="w-5 h-5" /></button>
+                                    <tr key={u.id} className={table.tr}>
+                                        <td className={table.td}>
+                                            <div className="flex items-center gap-3">
+                                                <Avatar name={u.name} size="sm" />
+                                                <div className="min-w-0">
+                                                    <p className="font-medium text-slate-900">{u.name}</p>
+                                                    <p className="text-xs text-slate-500">{u.email}</p>
+                                                </div>
                                             </div>
+                                        </td>
+                                        <td className={table.td}><Badge tone="brand" dot={false}>{u.role?.name || '—'}</Badge></td>
+                                        <td className={`${table.td} text-right whitespace-nowrap`}>
+                                            <IconButton label={`Edit ${u.name}`} onClick={() => handleEdit(u)}><PencilAltIcon /></IconButton>
+                                            <IconButton label={`Remove ${u.name}`} tone="danger" onClick={() => handleDelete(u.id)}><TrashIcon /></IconButton>
                                         </td>
                                     </tr>
                                 ))}
                             </tbody>
                         </table>
                     </div>
-                </Card>
-            </div>
+                )}
+            </Panel>
             {isModalOpen && <UserFormModal user={editingUser} onSave={handleSave} onClose={() => setIsModalOpen(false)} />}
         </div>
-    )
+    );
 };
 
+/* ================================================================ Site settings */
 
 const SiteSettingsPanel: React.FC<{ siteContent: SiteContent, setSiteContent: React.Dispatch<React.SetStateAction<SiteContent>> }> = ({ siteContent, setSiteContent }) => {
     const [settings, setSettings] = useState(siteContent.contact);
+    const [isSaving, setIsSaving] = useState(false);
+    const [saveStatus, setSaveStatus] = useState<'idle' | 'success' | 'error'>('idle');
 
     useEffect(() => {
         setSettings(siteContent.contact);
@@ -2142,88 +1609,87 @@ const SiteSettingsPanel: React.FC<{ siteContent: SiteContent, setSiteContent: Re
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         setSettings(prev => ({ ...prev, [e.target.name]: e.target.value }));
-    }
+    };
 
-    const handleSave = () => {
-        setSiteContent(prev => ({ ...prev, contact: settings }));
-        alert('Settings Saved!');
-    }
+    const isDirty = JSON.stringify(settings) !== JSON.stringify(siteContent.contact);
+
+    const handleSave = async () => {
+        setIsSaving(true);
+        setSaveStatus('idle');
+        const next = { ...siteContent, contact: settings };
+        try {
+            await api.admin.updateSiteContent(next);
+            setSiteContent(next);
+            setSaveStatus('success');
+            setTimeout(() => setSaveStatus('idle'), 3000);
+        } catch (error) {
+            console.error('Failed to save settings', error);
+            setSaveStatus('error');
+        } finally {
+            setIsSaving(false);
+        }
+    };
 
     return (
-        <div>
-            <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Site Settings</h1>
-            <p className="text-gray-600 mt-1">Update global site information.</p>
-            <Card className="mt-8 p-6 space-y-6">
-                <div>
-                    <h3 className="text-lg font-semibold mb-2">Contact Information</h3>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div>
-                            <label htmlFor="contact-email" className="block text-sm font-medium mb-1">Support Email</label>
-                            <input type="email" id="contact-email" name="email" value={settings.email} onChange={handleChange} className="w-full p-3 bg-white border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-secondary/50 focus:border-input-focus" />
-                        </div>
-                        <div>
-                            <label htmlFor="contact-phone" className="block text-sm font-medium mb-1">Support Phone</label>
-                            <input type="tel" id="contact-phone" name="phone" value={settings.phone} onChange={handleChange} className="w-full p-3 bg-white border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-secondary/50 focus:border-input-focus" />
-                        </div>
-                    </div>
+        <div className="max-w-3xl">
+            <PageHeader title="Site settings" description="Contact details shown in the website footer, contact page and booking emails." />
+            <Panel>
+                <PanelHeader title="Customer support contact" />
+                <div className="px-5 sm:px-6 pb-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <Field label="Support email" htmlFor="contact-email"><input type="email" id="contact-email" name="email" value={settings.email} onChange={handleChange} className={inputCls} /></Field>
+                    <Field label="Support phone" htmlFor="contact-phone"><input type="tel" id="contact-phone" name="phone" value={settings.phone} onChange={handleChange} className={inputCls} /></Field>
                 </div>
-                <div>
-                    <h3 className="text-lg font-semibold mb-2">Branding</h3>
-                    <div>
-                        <label htmlFor="logo-upload" className="block text-sm font-medium mb-1">Upload New Logo</label>
-                        <input type="file" id="logo-upload" className="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20" />
-                        <p className="text-xs text-gray-500 mt-1">Recommended format: SVG or PNG. Max size: 1MB.</p>
-                    </div>
+                <div className="flex items-center justify-between gap-4 px-5 sm:px-6 py-4 border-t border-slate-100 bg-slate-50/60 rounded-b-2xl">
+                    <p className="text-sm">
+                        {saveStatus === 'success' && <span className="text-emerald-700 font-medium">Saved.</span>}
+                        {saveStatus === 'error' && <span className="text-rose-600 font-medium">Couldn't save. Try again.</span>}
+                        {saveStatus === 'idle' && <span className="text-slate-500">{isDirty ? 'Unsaved changes' : 'Up to date'}</span>}
+                    </p>
+                    <Button onClick={handleSave} disabled={isSaving || !isDirty}>{isSaving ? 'Saving…' : 'Save settings'}</Button>
                 </div>
-                <div className="mt-6 text-right border-t pt-6">
-                    <button onClick={handleSave} className="bg-secondary text-white font-bold py-2 px-6 rounded-lg">Save Settings</button>
-                </div>
-            </Card>
+            </Panel>
         </div>
     );
 };
 
+/* ================================================================ Employees */
+
 const EmployeeFormModal: React.FC<{ employee: Employee | null; onSave: (employeeData: Employee) => void; onClose: () => void }> = ({ employee, onSave, onClose }) => {
     const [formData, setFormData] = useState<Partial<Employee>>(employee || { name: '', email: '', role: 'Support', status: 'Active' });
-    const inputClass = "w-full p-2 bg-white border border-input rounded-lg mt-1 focus:outline-none focus:ring-2 focus:ring-secondary/50 focus:border-input-focus";
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
         setFormData(prev => ({ ...prev, [e.target.name]: e.target.value }));
     };
 
-    const handleSubmit = (e: React.FormEvent) => {
-        e.preventDefault();
-        onSave(formData as Employee);
-    };
-
     return (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-            <Card className="w-full max-w-lg">
-                <form onSubmit={handleSubmit}>
-                    <div className="p-6 border-b flex justify-between items-center"><h2 className="text-xl font-bold">{employee ? 'Edit' : 'Add'} Employee</h2><button type="button" onClick={onClose}><XIcon className="w-6 h-6" /></button></div>
-                    <div className="p-6 space-y-4">
-                        <div><label>Full Name</label><input type="text" name="name" value={formData.name} onChange={handleChange} className={inputClass} /></div>
-                        <div><label>Email</label><input type="email" name="email" value={formData.email} onChange={handleChange} className={inputClass} /></div>
-                        <div className="grid grid-cols-2 gap-4">
-                            <div><label>Role</label><select name="role" value={formData.role} onChange={handleChange} className={`${inputClass} bg-white`}><option>Operations</option><option>Support</option><option>Marketing</option><option>Tech</option></select></div>
-                            <div><label>Status</label><select name="status" value={formData.status} onChange={handleChange} className={`${inputClass} bg-white`}><option>Active</option><option>Inactive</option></select></div>
-                        </div>
-                    </div>
-                    <div className="p-4 bg-gray-50 flex justify-end gap-4"><button type="button" onClick={onClose} className="border border-gray-300 font-semibold py-2 px-4 rounded-lg">Cancel</button><button type="submit" className="bg-secondary text-white font-semibold py-2 px-4 rounded-lg">Save</button></div>
-                </form>
-            </Card>
-        </div>
+        <Modal
+            as="form"
+            title={employee ? `Edit ${employee.name}` : 'Add employee'}
+            onClose={onClose}
+            onSubmit={(e) => { e.preventDefault(); onSave(formData as Employee); }}
+            footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit">{employee ? 'Save changes' : 'Add employee'}</Button></>}
+        >
+            <div className="space-y-4">
+                <Field label="Full name" htmlFor="e-name"><input id="e-name" type="text" name="name" value={formData.name} onChange={handleChange} className={inputCls} required /></Field>
+                <Field label="Email" htmlFor="e-email"><input id="e-email" type="email" name="email" value={formData.email || ''} onChange={handleChange} className={inputCls} /></Field>
+                <div className="grid grid-cols-2 gap-4">
+                    <Field label="Team" htmlFor="e-role"><select id="e-role" name="role" value={formData.role} onChange={handleChange} className={inputCls}><option>Operations</option><option>Support</option><option>Marketing</option><option>Tech</option></select></Field>
+                    <Field label="Status" htmlFor="e-status"><select id="e-status" name="status" value={formData.status} onChange={handleChange} className={inputCls}><option>Active</option><option>Inactive</option></select></Field>
+                </div>
+            </div>
+        </Modal>
     );
 };
 
 const EmployeesPanel: React.FC<{ employees: Employee[]; setEmployees: React.Dispatch<React.SetStateAction<Employee[]>> }> = ({ employees, setEmployees }) => {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
+    const [query, setQuery] = useState('');
 
     const handleAdd = () => { setEditingEmployee(null); setIsModalOpen(true); };
     const handleEdit = (emp: Employee) => { setEditingEmployee(emp); setIsModalOpen(true); };
     const handleDelete = async (id: string) => {
-        if (window.confirm('Are you sure you want to delete this employee?')) {
+        if (window.confirm('Delete this employee profile?')) {
             await api.admin.deleteEmployee(id);
             setEmployees(currentEmployees => currentEmployees.filter(e => e.id !== id));
         }
@@ -2241,86 +1707,74 @@ const EmployeesPanel: React.FC<{ employees: Employee[]; setEmployees: React.Disp
         setIsModalOpen(false);
     };
 
+    const visible = employees.filter(e => !query || `${e.name} ${e.email || ''} ${e.role}`.toLowerCase().includes(query.toLowerCase()));
+    const activeCount = employees.filter(e => e.status === 'Active').length;
+
     return (
         <div>
-            <div className="flex justify-between items-center mb-6">
-                <div>
-                    <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Team Directory</h1>
-                    <p className="text-gray-600 mt-1">Add, edit, and manage employee profiles and access levels.</p>
+            <PageHeader title="Employees" description={`${employees.length} people · ${activeCount} active`} actions={<Button icon={<PlusGlyph />} onClick={handleAdd}>Add employee</Button>} />
+            <Panel>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 sm:px-6 py-4">
+                    <p className="text-sm text-slate-500">{visible.length} shown</p>
+                    <SearchInput value={query} onChange={setQuery} placeholder="Search name, email or team…" />
                 </div>
-                <button onClick={handleAdd} className="bg-secondary text-white font-semibold py-2 px-4 rounded-lg flex items-center gap-2"><PlusIcon className="w-5 h-5" /> Add Employee</button>
-            </div>
-
-            {/* Mobile Card View */}
-            <div className="md:hidden space-y-4 mt-8">
-                {employees.map(employee => (
-                    <Card key={employee.id} className="p-4 space-y-3">
-                        <div className="flex justify-between items-start">
-                            <div>
-                                <div className="text-text-body font-medium">{employee.name}</div>
-                                <div className="text-text-muted text-sm">{employee.email}</div>
-                            </div>
-                            <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${employee.status === 'Active' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>
-                                {employee.status}
-                            </span>
-                        </div>
-                        <div className="text-sm pt-2 border-t border-card">
-                            <span className="text-text-muted">Role: </span>
-                            <span className="font-medium text-text-body">{employee.role}</span>
-                        </div>
-                        <div className="pt-2 border-t border-card flex justify-end gap-4">
-                            <button onClick={() => handleEdit(employee)} className="text-primary hover:underline font-medium text-sm">Edit</button>
-                            <button onClick={() => handleDelete(employee.id)} className="text-error hover:underline font-medium text-sm">Delete</button>
-                        </div>
-                    </Card>
-                ))}
-            </div>
-
-            {/* Desktop Table View */}
-            <div className="hidden md:block mt-8">
-                <Card className="overflow-hidden">
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-sm">
-                            <thead className="bg-gray-50/50">
-                                <tr >
-                                    <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Name</th>
-                                    <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Email</th>
-                                    <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Role</th>
-                                    <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Status</th>
-                                    <th scope="col" className="px-6 py-3 text-center text-xs font-semibold text-text-muted uppercase tracking-wider min-w-[150px]">Actions</th>
+                {visible.length === 0 ? (
+                    <EmptyState icon={<UsersGlyph />} title={employees.length ? 'No one matches your search' : 'No employees yet'} action={!employees.length && <Button icon={<PlusGlyph />} onClick={handleAdd}>Add employee</Button>} />
+                ) : (
+                    <div className={table.wrap}>
+                        <table className={table.table}>
+                            <thead className={table.thead}>
+                                <tr>
+                                    <th className={table.th}>Name</th>
+                                    <th className={table.th}>Team</th>
+                                    <th className={table.th}>Status</th>
+                                    <th className={`${table.th} text-right`}><span className="sr-only">Actions</span></th>
                                 </tr>
                             </thead>
-                            <tbody className="bg-white divide-y divide-card">
-                                {employees.map(employee => (
-                                    <tr key={employee.id}>
-                                        <td className="px-6 py-4 whitespace-nowrap text-text-body font-medium">{employee.name}</td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-text-muted">{employee.email}</td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-text-muted">{employee.role}</td>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${employee.status === 'Active' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
-                                                }`}>
-                                                {employee.status}
-                                            </span>
-                                        </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-center font-medium">
-                                            <div className="flex justify-center items-center gap-2">
-                                                <button onClick={() => handleEdit(employee)} className="p-2 text-primary hover:bg-primary/5 rounded-lg transition-all" title="Edit Employee"><PencilAltIcon className="w-5 h-5" /></button>
-                                                <button onClick={() => handleDelete(employee.id)} className="p-2 text-error hover:bg-red-50 rounded-lg transition-all" title="Delete Employee"><TrashIcon className="w-5 h-5" /></button>
+                            <tbody className={table.tbody}>
+                                {visible.map(employee => (
+                                    <tr key={employee.id} className={table.tr}>
+                                        <td className={table.td}>
+                                            <div className="flex items-center gap-3">
+                                                <Avatar name={employee.name} size="sm" />
+                                                <div className="min-w-0">
+                                                    <p className="font-medium text-slate-900">{employee.name}</p>
+                                                    <p className="text-xs text-slate-500">{employee.email || 'No email'}</p>
+                                                </div>
                                             </div>
+                                        </td>
+                                        <td className={table.td}>{employee.role}</td>
+                                        <td className={table.td}><Badge tone={employee.status === 'Active' ? 'success' : 'neutral'}>{employee.status}</Badge></td>
+                                        <td className={`${table.td} text-right whitespace-nowrap`}>
+                                            <IconButton label={`Edit ${employee.name}`} onClick={() => handleEdit(employee)}><PencilAltIcon /></IconButton>
+                                            <IconButton label={`Delete ${employee.name}`} tone="danger" onClick={() => handleDelete(employee.id)}><TrashIcon /></IconButton>
                                         </td>
                                     </tr>
                                 ))}
                             </tbody>
                         </table>
                     </div>
-                </Card>
-            </div>
+                )}
+            </Panel>
             {isModalOpen && <EmployeeFormModal employee={editingEmployee} onSave={handleSave} onClose={() => setIsModalOpen(false)} />}
         </div>
     );
 };
 
+/* ================================================================ Applications */
+
+const applicationTone = (s: Application['status']): Tone => {
+    switch (s) {
+        case 'Hired': return 'success';
+        case 'Interviewing': return 'info';
+        case 'Under Review': return 'brand';
+        case 'Rejected': return 'danger';
+        default: return 'warning';
+    }
+};
+
 const ApplicationsPanel: React.FC<{ applications: Application[], setApplications: React.Dispatch<React.SetStateAction<Application[]>> }> = ({ applications, setApplications }) => {
+    const [filter, setFilter] = useState<'all' | Application['status']>('all');
 
     const handleStatusChange = async (id: string, newStatus: Application['status']) => {
         await api.admin.updateApplication(id, newStatus);
@@ -2328,7 +1782,7 @@ const ApplicationsPanel: React.FC<{ applications: Application[], setApplications
     };
 
     const handleDelete = async (id: string) => {
-        if (window.confirm('Are you sure you want to delete this application? This action cannot be undone.')) {
+        if (window.confirm('Delete this application? This cannot be undone.')) {
             try {
                 await api.admin.deleteApplication(id);
                 setApplications(prev => prev.filter(app => app.id !== id));
@@ -2341,80 +1795,81 @@ const ApplicationsPanel: React.FC<{ applications: Application[], setApplications
 
     const handleDownloadResume = (app: Application) => {
         const link = document.createElement('a');
-        link.href = app.resumeFileContent; // Assumes base64 data URL
+        link.href = app.resumeFileContent; // base64 data URL
         link.download = app.resumeFileName;
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
     };
 
-    const getStatusColor = (status: Application['status']) => {
-        switch (status) {
-            case 'Hired': return 'bg-green-100 text-green-800';
-            case 'Interviewing': return 'bg-blue-100 text-blue-800';
-            case 'Under Review': return 'bg-purple-100 text-purple-800';
-            case 'Rejected': return 'bg-red-100 text-red-800';
-            case 'New': default: return 'bg-yellow-100 text-yellow-800';
-        }
-    };
+    const statuses: Application['status'][] = ['New', 'Under Review', 'Interviewing', 'Hired', 'Rejected'];
+    const visible = applications.filter(a => filter === 'all' || a.status === filter);
 
     return (
         <div>
-            <h1 className="text-3xl font-black uppercase tracking-widest bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">Job Applications</h1>
-            <p className="text-gray-600 mt-1">Review and manage candidate applications.</p>
-
-            <div className="mt-8">
-                <Card className="overflow-hidden">
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-sm">
-                            <thead className="bg-gray-50/50">
+            <PageHeader title="Partner applications" description="Applications submitted from the careers and partner pages." />
+            <Panel>
+                <div className="px-5 sm:px-6 py-4 overflow-x-auto">
+                    <Segmented
+                        value={filter}
+                        onChange={setFilter}
+                        options={[{ value: 'all' as const, label: 'All', count: applications.length }, ...statuses.map(s => ({ value: s, label: s, count: applications.filter(a => a.status === s).length }))]}
+                    />
+                </div>
+                {visible.length === 0 ? (
+                    <EmptyState icon={<BriefcaseGlyph />} title={applications.length ? 'No applications in this view' : 'No applications yet'} />
+                ) : (
+                    <div className={table.wrap}>
+                        <table className={table.table}>
+                            <thead className={table.thead}>
                                 <tr>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Applicant</th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Position</th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Submitted</th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Status</th>
-                                    <th className="px-6 py-3 text-center text-xs font-semibold text-text-muted uppercase tracking-wider min-w-[180px]">Actions</th>
+                                    <th className={table.th}>Applicant</th>
+                                    <th className={table.th}>Position</th>
+                                    <th className={table.th}>Submitted</th>
+                                    <th className={table.th}>Stage</th>
+                                    <th className={`${table.th} text-right`}><span className="sr-only">Actions</span></th>
                                 </tr>
                             </thead>
-                            <tbody className="bg-white divide-y divide-card">
-                                {applications.map(app => (
-                                    <tr key={app.id}>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <div className="font-medium text-text-body">{app.applicantName}</div>
-                                            <div className="text-text-muted text-xs">{app.applicantEmail}</div>
-                                        </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-text-muted">{app.job.title}</td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-text-muted">{new Date(app.submittedAt).toLocaleDateString()}</td>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <select
-                                                value={app.status}
-                                                onChange={(e) => handleStatusChange(app.id, e.target.value as Application['status'])}
-                                                className={`p-1 rounded-md text-xs border-gray-300 focus:outline-none focus:ring-2 focus:ring-secondary/50 ${getStatusColor(app.status).replace('bg-', 'bg-opacity-50 border-2 border-')}`}
-                                                style={{ backgroundColor: 'transparent' }}
-                                            >
-                                                <option>New</option>
-                                                <option>Under Review</option>
-                                                <option>Interviewing</option>
-                                                <option>Hired</option>
-                                                <option>Rejected</option>
-                                            </select>
-                                        </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-center font-medium">
-                                            <div className="flex justify-center items-center gap-2">
-                                                <button onClick={() => handleDownloadResume(app)} className="p-2 text-primary hover:bg-primary/5 rounded-lg transition-all" title="Download Resume"><DocumentDownloadIcon className="w-5 h-5" /></button>
-                                                <button onClick={() => handleDelete(app.id)} className="p-2 text-error hover:bg-red-50 rounded-lg transition-all" title="Delete Application"><TrashIcon className="w-5 h-5" /></button>
+                            <tbody className={table.tbody}>
+                                {visible.map(app => (
+                                    <tr key={app.id} className={table.tr}>
+                                        <td className={table.td}>
+                                            <div className="flex items-center gap-3">
+                                                <Avatar name={app.applicantName} size="sm" />
+                                                <div className="min-w-0">
+                                                    <p className="font-medium text-slate-900">{app.applicantName}</p>
+                                                    <p className="text-xs text-slate-500">{app.applicantEmail}</p>
+                                                </div>
                                             </div>
+                                        </td>
+                                        <td className={table.td}>{app.job?.title || '—'}</td>
+                                        <td className={`${table.td} whitespace-nowrap`}>{formatDate(app.submittedAt)}</td>
+                                        <td className={table.td}>
+                                            <div className="flex items-center gap-2">
+                                                <span className={`w-2 h-2 rounded-full ${applicationTone(app.status) === 'success' ? 'bg-emerald-500' : applicationTone(app.status) === 'danger' ? 'bg-rose-500' : applicationTone(app.status) === 'info' ? 'bg-sky-500' : applicationTone(app.status) === 'brand' ? 'bg-brand' : 'bg-amber-500'}`} />
+                                                <select
+                                                    value={app.status}
+                                                    onChange={(e) => handleStatusChange(app.id, e.target.value as Application['status'])}
+                                                    aria-label={`Stage for ${app.applicantName}`}
+                                                    className="h-8 rounded-lg border border-slate-200 bg-white pl-2.5 pr-7 text-[13px] font-medium text-slate-700 focus:outline-none focus:border-brand focus:ring-4 focus:ring-brand/10"
+                                                >
+                                                    {statuses.map(s => <option key={s}>{s}</option>)}
+                                                </select>
+                                            </div>
+                                        </td>
+                                        <td className={`${table.td} text-right whitespace-nowrap`}>
+                                            <IconButton label="Download resume" onClick={() => handleDownloadResume(app)}><DocumentDownloadIcon /></IconButton>
+                                            <IconButton label="Delete application" tone="danger" onClick={() => handleDelete(app.id)}><TrashIcon /></IconButton>
                                         </td>
                                     </tr>
                                 ))}
                             </tbody>
                         </table>
                     </div>
-                </Card>
-            </div>
+                )}
+            </Panel>
         </div>
     );
 };
-
 
 export default AdminDashboard;

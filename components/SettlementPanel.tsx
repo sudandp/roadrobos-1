@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import Card from './Card';
-import { DocumentDownloadIcon, RefreshIcon } from './icons/Icons';
 import api from '../src/api';
 import DateRangeFilter, { FilterParams } from './DateRangeFilter';
+import {
+    PageHeader, Panel, StatCard, Badge, EmptyState, LoadingState, Button, table, formatDate, type Tone,
+    RupeeGlyph, ReceiptGlyph, RefreshGlyph,
+} from './admin/ui';
 
 interface Settlement {
     id: string;
@@ -17,6 +19,21 @@ interface Settlement {
     fetched_at: string;
 }
 
+// Razorpay amounts arrive in paise
+const formatPaise = (amount: number) => `₹${((Number(amount) || 0) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+const getStatusText = (status: string) => {
+    const s = status?.toLowerCase() || '';
+    if (['processed', 'settled', 'success', 'payment', 'credit', 'refund', 'captured'].some(k => s.includes(k))) return 'Settled';
+    if (['created', 'pending', 'authorized', 'initiated'].some(k => s.includes(k))) return 'Pending';
+    if (s.includes('failed')) return 'Failed';
+    return status ? status.charAt(0).toUpperCase() + status.slice(1) : '—';
+};
+const statusTone = (text: string): Tone => text === 'Settled' ? 'success' : text === 'Pending' ? 'warning' : text === 'Failed' ? 'danger' : 'neutral';
+
+const MinusGlyph = () => <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M20 12H4" /></svg>;
+const BankGlyph = () => <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M3 21h18M3 10h18M5 6l7-3 7 3M4 10v11m16-11v11M8 14v3m4-3v3m4-3v3" /></svg>;
+
 const SettlementPanel: React.FC = () => {
     const [settlements, setSettlements] = useState<Settlement[]>([]);
     const [loading, setLoading] = useState(false);
@@ -24,43 +41,17 @@ const SettlementPanel: React.FC = () => {
     const [page, setPage] = useState(1);
     const [totalCount, setTotalCount] = useState(0);
     const limit = 10;
-    const [progress, setProgress] = useState(0);
 
-    // Simulate progress
-    useEffect(() => {
-        let interval: any;
-        if (loading) {
-            setProgress(0);
-            interval = setInterval(() => {
-                setProgress(prev => (prev >= 95 ? 95 : prev + Math.floor(Math.random() * 15) + 5));
-            }, 250);
-        } else {
-            setProgress(100);
-        }
-        return () => clearInterval(interval);
-    }, [loading]);
-
-    // Initial state matching current month
     const [filterParams, setFilterParams] = useState<FilterParams>(() => {
         const today = new Date();
-        return {
-            year: today.getFullYear(),
-            month: today.getMonth() + 1
-        };
+        return { year: today.getFullYear(), month: today.getMonth() + 1 };
     });
 
     const fetchSettlements = async () => {
         setLoading(true);
         setError(null);
-
         try {
-            const response = await api.admin.getSettlements({
-                ...filterParams,
-                page,
-                limit
-            });
-            // ...
-
+            const response = await api.admin.getSettlements({ ...filterParams, page, limit });
             if (response.success) {
                 setSettlements(response.settlements || []);
                 setTotalCount(response.total_count || 0);
@@ -71,9 +62,7 @@ const SettlementPanel: React.FC = () => {
             console.error('Fetch error:', err);
             setError(err.message || 'An error occurred while fetching settlements');
         } finally {
-            setTimeout(() => {
-                setLoading(false);
-            }, 600);
+            setLoading(false);
         }
     };
 
@@ -81,219 +70,82 @@ const SettlementPanel: React.FC = () => {
         fetchSettlements();
     }, [filterParams, page]);
 
-    const formatCurrency = (amount: number) => {
-        return `₹${(amount / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    };
-
-    const formatDate = (dateString: string) => {
-        const date = new Date(dateString);
-        return date.toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' });
-    };
-
-    const getStatusText = (status: string) => {
-        const statusLower = status?.toLowerCase() || '';
-        if (['processed', 'settled', 'success', 'payment', 'credit', 'refund', 'captured'].some(k => statusLower.includes(k))) {
-            return 'Settled';
-        } else if (['created', 'pending', 'authorized', 'initiated'].some(k => statusLower.includes(k))) {
-            return 'Pending';
-        } else if (statusLower.includes('failed')) {
-            return 'Failed';
-        }
-        return status.charAt(0).toUpperCase() + status.slice(1);
-    };
-
-    const getStatusColor = (status: string) => {
-        const text = getStatusText(status);
-        if (text === 'Settled') {
-            return 'bg-emerald-100 text-emerald-800 border border-emerald-200';
-        } else if (text === 'Pending') {
-            return 'bg-orange-100 text-orange-800 border border-orange-200';
-        } else if (text === 'Failed') {
-            return 'bg-red-100 text-red-800 border border-red-200';
-        }
-        return 'bg-gray-100 text-gray-800 border border-gray-200';
-    };
+    const sum = (key: keyof Settlement) => settlements.reduce((s, x) => s + (Number(x[key]) || 0), 0);
+    const totalPages = Math.max(1, Math.ceil(totalCount / limit));
+    const net = sum('credit') - sum('debit') - sum('fees') - sum('tax');
 
     return (
-        <div className="animate-fade-in relative min-h-screen">
-            {/* Loading Overlay */}
-            {loading && (
-                <div className="absolute inset-x-0 top-[100px] bottom-0 z-50 flex flex-col items-center justify-start pt-20 bg-white/80 backdrop-blur-[2px] transition-all duration-300">
-                    <div className="text-5xl font-black text-primary mb-6 animate-pulse drop-shadow-sm">{progress}%</div>
-                    <div className="w-96 bg-gray-200 rounded-full h-4 overflow-hidden shadow-inner border border-gray-100">
-                        <div
-                            className="bg-gradient-to-r from-primary to-green-400 h-full rounded-full transition-all duration-200 ease-out shadow-[0_0_10px_rgba(16,185,129,0.5)]"
-                            style={{ width: `${progress}%` }}
-                        ></div>
-                    </div>
-                    <p className="text-gray-600 mt-4 font-semibold tracking-wide uppercase text-sm">Fetching Settlements...</p>
-                </div>
-            )}
+        <div>
+            <PageHeader
+                title="Settlements"
+                description="Payouts from Razorpay to your bank account, with fees and tax."
+                actions={<>
+                    <DateRangeFilter onFilterChange={(params) => { setFilterParams(params); setPage(1); }} initialFilterType="month" />
+                    <Button variant="secondary" icon={<RefreshGlyph />} onClick={fetchSettlements} disabled={loading}>Refresh</Button>
+                </>}
+            />
 
-            <div className="flex flex-col md:flex-row md:justify-between md:items-center gap-4 mb-6">
-                <div>
-                    <h1 className="text-3xl font-bold text-text-body">Settlement Reconciliation</h1>
-                    <p className="text-gray-600 mt-1">View and manage Razorpay settlement transactions and reports.</p>
-                </div>
-                <div className="flex flex-col sm:flex-row gap-3 items-center">
-                    {/* Date Range Filter */}
-                    <DateRangeFilter
-                        onFilterChange={(params) => {
-                            setFilterParams(params);
-                            setPage(1); // Reset to first page
-                        }}
-                        initialFilterType="month"
-                    />
-
-                    {/* Refresh Button */}
-                    <button
-                        onClick={fetchSettlements}
-                        disabled={loading}
-                        className="bg-primary hover:bg-primary-light text-white font-semibold py-2.5 px-5 rounded-lg flex items-center justify-center gap-2 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed shadow-sm hover:shadow-md"
-                    >
-                        <RefreshIcon className={`w-5 h-5 ${loading ? 'animate-spin' : ''}`} />
-                        Refresh
-                    </button>
-                </div>
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+                <StatCard label="Credited" value={formatPaise(sum('credit'))} icon={<RupeeGlyph />} tone="success" />
+                <StatCard label="Debited" value={formatPaise(sum('debit'))} hint="Refunds and adjustments" icon={<MinusGlyph />} tone="danger" />
+                <StatCard label="Fees & tax" value={formatPaise(sum('fees') + sum('tax'))} hint={`${formatPaise(sum('fees'))} fees · ${formatPaise(sum('tax'))} tax`} icon={<ReceiptGlyph />} tone="neutral" />
+                <StatCard label="Net to bank" value={formatPaise(net)} hint="On this page of results" icon={<BankGlyph />} tone="brand" />
             </div>
 
-            <div className={`transition-all duration-300 ${loading ? 'opacity-40 blur-[1px] pointer-events-none' : 'opacity-100'}`}>
-
-                {/* Stats Cards - Always visible */}
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-                    <Card className="p-5 bg-gradient-to-br from-emerald-50 to-green-50 border-l-4 border-emerald-500 shadow-sm hover:shadow-md transition-all">
-                        <div className="flex items-center justify-between">
-                            <div>
-                                <p className="text-sm font-semibold text-gray-600 mb-1">Total Credit</p>
-                                <h3 className="text-2xl font-bold text-emerald-700">
-                                    {formatCurrency(settlements.reduce((sum, s) => sum + (s.credit || 0), 0))}
-                                </h3>
-                            </div>
-                            <div className="bg-emerald-100 p-3 rounded-full">
-                                <svg className="w-6 h-6 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                                </svg>
-                            </div>
-                        </div>
-                    </Card>
-
-                    <Card className="p-5 bg-gradient-to-br from-red-50 to-pink-50 border-l-4 border-red-500 shadow-sm hover:shadow-md transition-all">
-                        <div className="flex items-center justify-between">
-                            <div>
-                                <p className="text-sm font-semibold text-gray-600 mb-1">Total Debit</p>
-                                <h3 className="text-2xl font-bold text-red-700">
-                                    {formatCurrency(settlements.reduce((sum, s) => sum + (s.debit || 0), 0))}
-                                </h3>
-                            </div>
-                            <div className="bg-red-100 p-3 rounded-full">
-                                <svg className="w-6 h-6 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 12H4" />
-                                </svg>
-                            </div>
-                        </div>
-                    </Card>
-
-                    <Card className="p-5 bg-gradient-to-br from-blue-50 to-indigo-50 border-l-4 border-blue-500 shadow-sm hover:shadow-md transition-all">
-                        <div className="flex items-center justify-between">
-                            <div>
-                                <p className="text-sm font-semibold text-gray-600 mb-1">Total Fees</p>
-                                <h3 className="text-2xl font-bold text-blue-700">
-                                    {formatCurrency(settlements.reduce((sum, s) => sum + (s.fees || 0), 0))}
-                                </h3>
-                            </div>
-                            <div className="bg-blue-100 p-3 rounded-full">
-                                <svg className="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
-                                </svg>
-                            </div>
-                        </div>
-                    </Card>
-
-                    <Card className="p-5 bg-gradient-to-br from-purple-50 to-violet-50 border-l-4 border-purple-500 shadow-sm hover:shadow-md transition-all">
-                        <div className="flex items-center justify-between">
-                            <div>
-                                <p className="text-sm font-semibold text-gray-600 mb-1">Total Tax</p>
-                                <h3 className="text-2xl font-bold text-purple-700">
-                                    {formatCurrency(settlements.reduce((sum, s) => sum + (s.tax || 0), 0))}
-                                </h3>
-                            </div>
-                            <div className="bg-purple-100 p-3 rounded-full">
-                                <svg className="w-6 h-6 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z" />
-                                </svg>
-                            </div>
-                        </div>
-                    </Card>
-                </div>
-
-
-                {/* Table */}
-                <Card className="overflow-hidden shadow-md">
-                    {error ? (
-                        <div className="p-12 text-center">
-                            <div className="text-red-600 mb-4 text-lg font-medium">❌ {error}</div>
-                            <button onClick={fetchSettlements} className="text-primary hover:underline font-medium">Try Again</button>
-                        </div>
-                    ) : settlements.length === 0 ? (
-                        <div className="p-12 text-center">
-                            <DocumentDownloadIcon className="w-20 h-20 mx-auto text-gray-300 mb-4" />
-                            <h3 className="text-xl font-semibold text-gray-600 mb-2">No Settlements Found</h3>
-                            <p className="text-gray-500">No settlement data available for selected period.</p>
-                        </div>
-                    ) : (
-                        <div className="overflow-x-auto">
-                            <table className="w-full text-sm">
-                                <thead className="bg-gradient-to-r from-gray-50 to-gray-100">
+            <Panel>
+                {loading ? (
+                    <LoadingState label="Fetching settlements from Razorpay…" />
+                ) : error ? (
+                    <EmptyState title="Couldn't load settlements" description={error} action={<Button variant="secondary" size="sm" onClick={fetchSettlements}>Try again</Button>} />
+                ) : settlements.length === 0 ? (
+                    <EmptyState icon={<BankGlyph />} title="No settlements in this period" description="Razorpay usually settles 2–3 working days after payment." />
+                ) : (
+                    <>
+                        <div className={table.wrap}>
+                            <table className={table.table}>
+                                <thead className={`${table.thead} border-t-0`}>
                                     <tr>
-                                        <th className="px-5 py-4 text-left text-xs font-bold text-gray-700 uppercase tracking-wider">Settlement ID</th>
-                                        <th className="px-5 py-4 text-left text-xs font-bold text-gray-700 uppercase tracking-wider">Recon Date</th>
-                                        <th className="px-5 py-4 text-right text-xs font-bold text-green-700 uppercase tracking-wider">Credit</th>
-                                        <th className="px-5 py-4 text-right text-xs font-bold text-red-700 uppercase tracking-wider">Debit</th>
-                                        <th className="px-5 py-4 text-right text-xs font-bold text-blue-700 uppercase tracking-wider">Fees</th>
-                                        <th className="px-5 py-4 text-right text-xs font-bold text-purple-700 uppercase tracking-wider">Tax</th>
-                                        <th className="px-5 py-4 text-left text-xs font-bold text-gray-700 uppercase tracking-wider">UTR</th>
-                                        <th className="px-5 py-4 text-center text-xs font-bold text-gray-700 uppercase tracking-wider">Status</th>
+                                        <th className={table.th}>Settlement</th>
+                                        <th className={table.th}>Date</th>
+                                        <th className={`${table.th} text-right`}>Credit</th>
+                                        <th className={`${table.th} text-right`}>Debit</th>
+                                        <th className={`${table.th} text-right`}>Fees</th>
+                                        <th className={`${table.th} text-right`}>Tax</th>
+                                        <th className={table.th}>UTR</th>
+                                        <th className={table.th}>Status</th>
                                     </tr>
                                 </thead>
-                                <tbody className="bg-white divide-y divide-gray-100">
-                                    {settlements.map((s, idx) => (
-                                        <tr key={s.id} className={`hover:bg-blue-50/30 transition-colors ${idx % 2 === 0 ? 'bg-white' : 'bg-gray-50/30'}`}>
-                                            <td className="px-5 py-4 whitespace-nowrap">
-                                                <span className="font-mono text-xs text-gray-700 font-medium bg-gray-100 px-2 py-1 rounded">
-                                                    {s.settlement_id}
-                                                </span>
-                                            </td>
-                                            <td className="px-5 py-4 whitespace-nowrap text-gray-600 font-medium">
-                                                {formatDate(s.recon_date)}
-                                            </td>
-                                            <td className="px-5 py-4 text-right font-bold text-green-700">
-                                                {formatCurrency(s.credit)}
-                                            </td>
-                                            <td className="px-5 py-4 text-right font-bold text-red-700">
-                                                {formatCurrency(s.debit)}
-                                            </td>
-                                            <td className="px-5 py-4 text-right font-medium text-blue-700">
-                                                {formatCurrency(s.fees)}
-                                            </td>
-                                            <td className="px-5 py-4 text-right font-medium text-purple-700">
-                                                {formatCurrency(s.tax)}
-                                            </td>
-                                            <td className="px-5 py-4 whitespace-nowrap text-gray-500 text-xs font-mono">
-                                                {s.utr || '-'}
-                                            </td>
-                                            <td className="px-5 py-4 whitespace-nowrap text-center">
-                                                <span className={`px-2.5 py-1 inline-flex text-xs leading-5 font-semibold rounded-full ${getStatusColor(s.status)}`}>
-                                                    {getStatusText(s.status)}
-                                                </span>
-                                            </td>
-                                        </tr>
-                                    ))}
+                                <tbody className={table.tbody}>
+                                    {settlements.map(s => {
+                                        const text = getStatusText(s.status);
+                                        return (
+                                            <tr key={s.id} className={table.tr}>
+                                                <td className={table.td}><span className="font-mono text-xs text-slate-700 bg-slate-100 rounded-md px-2 py-1">{s.settlement_id}</span></td>
+                                                <td className={`${table.td} whitespace-nowrap`}>{formatDate(s.recon_date)}</td>
+                                                <td className={`${table.td} text-right font-semibold text-emerald-700 tabular-nums`}>{formatPaise(s.credit)}</td>
+                                                <td className={`${table.td} text-right tabular-nums ${s.debit ? 'text-rose-600' : 'text-slate-400'}`}>{formatPaise(s.debit)}</td>
+                                                <td className={`${table.td} text-right tabular-nums`}>{formatPaise(s.fees)}</td>
+                                                <td className={`${table.td} text-right tabular-nums`}>{formatPaise(s.tax)}</td>
+                                                <td className={`${table.td} font-mono text-xs text-slate-500 whitespace-nowrap`}>{s.utr || '—'}</td>
+                                                <td className={table.td}><Badge tone={statusTone(text)}>{text}</Badge></td>
+                                            </tr>
+                                        );
+                                    })}
                                 </tbody>
                             </table>
                         </div>
-                    )}
-                </Card>
-            </div>
+                        {totalCount > limit && (
+                            <div className="flex items-center justify-between px-5 sm:px-6 py-3 border-t border-slate-100">
+                                <p className="text-xs text-slate-500">Page {page} of {totalPages} · {totalCount} settlements</p>
+                                <div className="flex gap-2">
+                                    <Button size="sm" variant="secondary" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Previous</Button>
+                                    <Button size="sm" variant="secondary" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}>Next</Button>
+                                </div>
+                            </div>
+                        )}
+                    </>
+                )}
+            </Panel>
         </div>
     );
 };

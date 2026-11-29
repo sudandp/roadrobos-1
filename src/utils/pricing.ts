@@ -1,5 +1,36 @@
 import { Bike } from '../../types';
 
+// Customers are shown/charged 50% of the deposit stored on the bike.
+export const DEPOSIT_RATE = 0.5;
+export const getDeposit = (bike: Pick<Bike, 'deposit'>): number =>
+    Math.round((Number(bike.deposit) || 0) * DEPOSIT_RATE);
+
+// Weekend surge: +35% on every rate (hourly → yearly) for rental time falling on Saturday or Sunday.
+export const WEEKEND_SURGE_RATE = 0.35;
+// Sat–Sun rate for hourly/daily tariffs.
+export const getWeekendRate = (rate: number): number => Math.round((Number(rate) || 0) * (1 + WEEKEND_SURGE_RATE));
+// Plans spanning whole weeks always contain 2 weekend days out of 7.
+export const WEEKEND_SHARE_OF_WEEK = 2 / 7;
+// Effective price of a weekly/monthly/quarterly/yearly plan including its weekend days' surge.
+export const getPlanRateWithSurge = (rate: number): number =>
+    Math.round((Number(rate) || 0) * (1 + WEEKEND_SURGE_RATE * WEEKEND_SHARE_OF_WEEK));
+export const isWeekend = (date: Date): boolean => date.getDay() === 0 || date.getDay() === 6;
+
+// Fraction (0–1) of the time between start and end that falls on Sat/Sun (local time).
+const weekendFraction = (start: Date, end: Date): number => {
+    const total = end.getTime() - start.getTime();
+    if (total <= 0) return 0;
+    let weekendMs = 0;
+    let cursor = new Date(start);
+    while (cursor < end) {
+        const nextMidnight = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 1);
+        const segmentEnd = nextMidnight < end ? nextMidnight : end;
+        if (isWeekend(cursor)) weekendMs += segmentEnd.getTime() - cursor.getTime();
+        cursor = segmentEnd;
+    }
+    return weekendMs / total;
+};
+
 interface PricingParams {
     bike: Bike;
     pickupDate: string;
@@ -19,6 +50,7 @@ interface FareBreakdown {
     platformFee: number;  // 2% for all bookings
     totalPayable: number;
     durationText: string;
+    weekendSurcharge?: number;  // included in baseFare
 }
 
 export const calculateFare = ({
@@ -89,6 +121,10 @@ export const calculateFare = ({
     // Hourly
     baseFare += Math.ceil(remainingHours) * bike.price.hour;
 
+    // Weekend surge: +35% on the share of the rental that falls on Saturday/Sunday
+    const weekendSurcharge = Math.round(baseFare * WEEKEND_SURGE_RATE * weekendFraction(start, end));
+    baseFare += weekendSurcharge;
+
     // Addons
     let addonsCost = 0;
     // Addons are now included for free
@@ -106,6 +142,7 @@ export const calculateFare = ({
         addonsCost: Number(addonsCost.toFixed(2)),
         platformFee,
         totalPayable: Number(totalPayable.toFixed(2)),
-        durationText: `${totalDays} days`
+        durationText: `${totalDays} days`,
+        weekendSurcharge
     };
 };

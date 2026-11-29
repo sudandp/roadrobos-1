@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test:edge": "deno test supabase/functions/_shared/ supabase/functions/secure-document/crypto_test.ts",
     "preview": "vite preview",
     "server": "node server/index.cjs",
     "supabase:dev": "npx supabase start",
@@ -16,6 +18,7 @@
   "dependencies": {
     "@google/generative-ai": "^0.24.0",
     "@supabase/supabase-js": "^2.39.0",
+    "@tesseract.js-data/eng": "^1.0.0",
     "canvas-confetti": "^1.9.4",
     "canvg": "^4.0.3",
     "clsx": "^2.1.1",
@@ -25,6 +28,7 @@
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.2",
+    "jsqr": "^1.4.0",
     "lucide-react": "^0.577.0",
     "mysql2": "^3.15.3",
     "node-fetch": "^3.3.2",
@@ -33,7 +37,9 @@
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "recharts": "^3.5.1",
-    "tailwind-merge": "^3.5.0"
+    "tailwind-merge": "^3.5.0",
+    "tesseract.js": "^5.1.1",
+    "zxing-wasm": "^2.2.4"
   },
   "devDependencies": {
     "@types/canvas-confetti": "^1.9.0",

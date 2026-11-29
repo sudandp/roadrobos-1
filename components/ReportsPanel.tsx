@@ -1,177 +1,99 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import {
-    BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-    AreaChart, Area
-} from 'recharts';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area } from 'recharts';
 import ExcelJS from 'exceljs';
-import Card from './Card';
-import { DocumentDownloadIcon } from './icons/Icons';
 import DateRangeFilter, { FilterParams } from './DateRangeFilter';
 import api from '../src/api';
+import {
+    PageHeader, Panel, PanelHeader, StatCard, EmptyState, Spinner, Button, formatINR,
+    RupeeGlyph, CalendarGlyph, ChartGlyph, DownloadGlyph,
+} from './admin/ui';
 
 interface ReportsPanelProps {
     transactions?: any[];
 }
 
-const ReportsPanel: React.FC<ReportsPanelProps> = () => {
+const tooltipStyle = { borderRadius: 12, border: '1px solid #E2E8F0', boxShadow: '0 8px 24px rgba(15,23,42,0.08)', fontSize: 12 };
+const axisTick = { fill: '#64748B', fontSize: 12 };
 
+const ReportsPanel: React.FC<ReportsPanelProps> = () => {
     const [loading, setLoading] = useState(false);
-    const [progress, setProgress] = useState(0);
     const [reportData, setReportData] = useState<{ revenueItems: any[], bookingVolume: any[] }>({ revenueItems: [], bookingVolume: [] });
 
-    // Initial Filter State (Current Month)
     const [filterParams, setFilterParams] = useState<FilterParams>(() => {
         const today = new Date();
-        return {
-            year: today.getFullYear(),
-            month: today.getMonth() + 1
-        };
+        return { year: today.getFullYear(), month: today.getMonth() + 1 };
     });
-
-    // Simulate progress
-    useEffect(() => {
-        let interval: any;
-        if (loading) {
-            setProgress(0);
-            interval = setInterval(() => {
-                setProgress(prev => (prev >= 95 ? 95 : prev + Math.floor(Math.random() * 15) + 5));
-            }, 250);
-        } else {
-            setProgress(100);
-        }
-        return () => clearInterval(interval);
-    }, [loading]);
 
     useEffect(() => {
         setLoading(true);
         api.admin.getReportsData(filterParams)
-            .then(data => {
-                setReportData(data || { revenueItems: [], bookingVolume: [] });
-            })
+            .then(data => setReportData(data || { revenueItems: [], bookingVolume: [] }))
             .catch(err => {
                 console.error('Error fetching reports data:', err);
                 setReportData({ revenueItems: [], bookingVolume: [] });
             })
-            .finally(() => {
-                setTimeout(() => {
-                    setLoading(false);
-                }, 400);
-            });
+            .finally(() => setLoading(false));
     }, [filterParams]);
 
-    // 1. Process Live Data for Chart
-    const chartData = useMemo(() => {
-        if (!reportData.revenueItems.length && !reportData.bookingVolume.length) {
-            return [];
+    const periodKey = (date: Date) => {
+        if (filterParams.year && !filterParams.month && !filterParams.startDate) {
+            return { key: String(date.getMonth()).padStart(2, '0'), label: date.toLocaleString('en-IN', { month: 'short' }) };
         }
+        if (filterParams.year && filterParams.month && filterParams.day) {
+            const h = String(date.getHours()).padStart(2, '0');
+            return { key: h, label: `${h}:00` };
+        }
+        const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+        return { key, label: date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) };
+    };
 
-        const dataMap = new Map<string, { name: string; revenue: number; bookings: number }>();
+    const chartData = useMemo(() => {
+        if (!reportData.revenueItems.length && !reportData.bookingVolume.length) return [];
+        const map = new Map<string, { name: string; revenue: number; bookings: number }>();
 
-        // Process Revenue Items
         reportData.revenueItems.forEach(item => {
             if (!item.date) return;
-            const date = new Date(item.date);
-            let key = '';
-            let label = '';
-
-            if (filterParams.year && !filterParams.month && !filterParams.startDate) {
-                key = `${date.getMonth()}`;
-                label = date.toLocaleString('default', { month: 'short' });
-            } else if (filterParams.year && filterParams.month && filterParams.day) {
-                key = `${date.getHours()}:00`;
-                label = `${date.getHours()}:00`;
-            } else {
-                key = date.toISOString().split('T')[0];
-                label = `Day ${date.getDate()}`;
-                if (filterParams.startDate) label = date.toLocaleDateString();
-            }
-
-            const existing = dataMap.get(key) || { name: label, revenue: 0, bookings: 0 };
-            existing.revenue += Number(item.amount) || 0;
-            dataMap.set(key, existing);
+            const { key, label } = periodKey(new Date(item.date));
+            const row = map.get(key) || { name: label, revenue: 0, bookings: 0 };
+            row.revenue += Number(item.amount) || 0;
+            map.set(key, row);
         });
-
-        // Process Booking Volume
         reportData.bookingVolume.forEach(item => {
             if (!item.created_at) return;
-            const date = new Date(item.created_at);
-            let key = '';
-            let label = '';
-
-            if (filterParams.year && !filterParams.month && !filterParams.startDate) {
-                key = `${date.getMonth()}`;
-                label = date.toLocaleString('default', { month: 'short' });
-            } else if (filterParams.year && filterParams.month && filterParams.day) {
-                key = `${date.getHours()}:00`;
-                label = `${date.getHours()}:00`;
-            } else {
-                key = date.toISOString().split('T')[0];
-                label = `Day ${date.getDate()}`;
-                if (filterParams.startDate) label = date.toLocaleDateString();
-            }
-
-            const existing = dataMap.get(key) || { name: label, revenue: 0, bookings: 0 };
-            existing.bookings += 1;
-            dataMap.set(key, existing);
+            const { key, label } = periodKey(new Date(item.created_at));
+            const row = map.get(key) || { name: label, revenue: 0, bookings: 0 };
+            row.bookings += 1;
+            map.set(key, row);
         });
 
-        return Array.from(dataMap.entries())
-            .sort((a, b) => a[0].localeCompare(b[0]))
-            .map(entry => entry[1]);
+        return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0])).map(e => e[1]);
     }, [reportData, filterParams]);
 
-    const totalCalculatedRevenue = useMemo(() => {
-        return reportData.revenueItems.reduce((acc, item) => acc + (Number(item.amount) || 0), 0);
-    }, [reportData]);
+    const totalRevenue = useMemo(() => reportData.revenueItems.reduce((acc, item) => acc + (Number(item.amount) || 0), 0), [reportData]);
+    const totalBookings = reportData.bookingVolume.length;
+    const avgTicket = totalBookings > 0 ? Math.round(totalRevenue / totalBookings) : 0;
 
-    const totalCalculatedBookings = useMemo(() => {
-        return reportData.bookingVolume.length;
-    }, [reportData]);
-
-    const avgTicketValue = useMemo(() => {
-        return totalCalculatedBookings > 0 ? Math.round(totalCalculatedRevenue / totalCalculatedBookings) : 0;
-    }, [totalCalculatedRevenue, totalCalculatedBookings]);
-
-    // 2. Export to Excel
     const exportToExcel = async () => {
-        if (chartData.length === 0) {
-            alert('No report data available to export for the selected period.');
-            return;
-        }
-
+        if (chartData.length === 0) return;
         const workbook = new ExcelJS.Workbook();
         const worksheet = workbook.addWorksheet('Report Data');
-
         worksheet.columns = [
             { header: 'Period / Date', key: 'date', width: 20 },
             { header: 'Revenue (INR)', key: 'revenue', width: 18 },
             { header: 'Booking Count', key: 'bookings', width: 16 },
         ];
-
-        chartData.forEach(item => {
-            worksheet.addRow({
-                date: item.name,
-                revenue: item.revenue,
-                bookings: item.bookings
-            });
-        });
-
+        chartData.forEach(item => worksheet.addRow({ date: item.name, revenue: item.revenue, bookings: item.bookings }));
         const buffer = await workbook.xlsx.writeBuffer();
-        const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-        const url = window.URL.createObjectURL(blob);
+        const url = window.URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
         const link = document.createElement('a');
         link.href = url;
         link.download = 'RoadRobos_Performance_Report.xlsx';
         link.click();
+        window.URL.revokeObjectURL(url);
     };
 
-    // 3. Export to PDF
     const exportToPDF = async () => {
-        if (chartData.length === 0) {
-            alert('No report data available to export for the selected period.');
-            return;
-        }
-
+        if (chartData.length === 0) return;
         const { jsPDF } = await import('jspdf');
         await import('jspdf-autotable');
 
@@ -179,225 +101,91 @@ const ReportsPanel: React.FC<ReportsPanelProps> = () => {
         doc.setFontSize(18);
         doc.setTextColor(8, 76, 62);
         doc.text("RoAd RoBo's - Performance & Financial Report", 14, 22);
-
         doc.setFontSize(10);
         doc.setTextColor(100, 100, 100);
         doc.text(`Generated on: ${new Date().toLocaleString()}`, 14, 30);
-        doc.text(`Total Revenue: Rs. ${totalCalculatedRevenue.toLocaleString()} | Total Bookings: ${totalCalculatedBookings}`, 14, 36);
-
-        const tableColumn = ["Period", "Revenue (INR)", "Total Bookings"];
-        const tableRows = chartData.map(item => [
-            item.name,
-            `Rs. ${item.revenue.toLocaleString()}`,
-            item.bookings.toString()
-        ]);
+        doc.text(`Total Revenue: Rs. ${totalRevenue.toLocaleString()} | Total Bookings: ${totalBookings}`, 14, 36);
 
         (doc as any).autoTable({
-            head: [tableColumn],
-            body: tableRows,
+            head: [['Period', 'Revenue (INR)', 'Total Bookings']],
+            body: chartData.map(item => [item.name, `Rs. ${item.revenue.toLocaleString()}`, item.bookings.toString()]),
             startY: 44,
             theme: 'striped',
             headStyles: { fillColor: [8, 76, 62] },
             styles: { fontSize: 9 }
         });
-
         doc.save('RoadRobos_Performance_Report.pdf');
     };
 
+    const noData = chartData.length === 0;
+
     return (
-        <div className="space-y-6">
-            {/* Header & Filter Controls */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div>
-                    <h2 className="text-2xl font-extrabold text-[#2A3547]">Reports & Performance</h2>
-                    <p className="text-xs text-[#7C8FAC] mt-0.5">Visualize revenue trends, rental throughput, and export financial audit reports</p>
-                </div>
+        <div>
+            <PageHeader
+                title="Analytics & reports"
+                description="Revenue and booking trends for any period, with Excel and PDF export."
+                actions={<>
+                    <DateRangeFilter onFilterChange={setFilterParams} initialFilterType="month" />
+                    <Button variant="secondary" icon={<DownloadGlyph />} onClick={exportToExcel} disabled={noData || loading}>Excel</Button>
+                    <Button icon={<DownloadGlyph />} onClick={exportToPDF} disabled={noData || loading}>PDF report</Button>
+                </>}
+            />
 
-                <div className="flex items-center gap-3">
-                    <DateRangeFilter onFilterChange={setFilterParams} />
-                </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+                <StatCard label="Revenue" value={loading ? '—' : formatINR(totalRevenue)} hint="Paid in the selected period" icon={<RupeeGlyph />} tone="success" />
+                <StatCard label="Bookings" value={loading ? '—' : totalBookings.toLocaleString('en-IN')} hint="Created in the selected period" icon={<CalendarGlyph />} tone="info" />
+                <StatCard label="Average booking value" value={loading ? '—' : formatINR(avgTicket)} hint="Revenue ÷ bookings" icon={<ChartGlyph />} tone="brand" />
             </div>
 
-            {/* Quick KPI Summary Bar */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <Card className="p-5">
-                    <div className="flex items-center justify-between">
-                        <div>
-                            <span className="text-xs font-bold uppercase tracking-wider text-[#7C8FAC]">Filtered Revenue</span>
-                            <h3 className="text-2xl font-extrabold text-emerald-600 mt-1">₹{totalCalculatedRevenue.toLocaleString()}</h3>
-                        </div>
-                        <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
-                            ₹
-                        </div>
-                    </div>
-                </Card>
-
-                <Card className="p-5">
-                    <div className="flex items-center justify-between">
-                        <div>
-                            <span className="text-xs font-bold uppercase tracking-wider text-[#7C8FAC]">Booking Volume</span>
-                            <h3 className="text-2xl font-extrabold text-cyan-600 mt-1">{totalCalculatedBookings} Rides</h3>
-                        </div>
-                        <div className="w-10 h-10 rounded-xl bg-cyan-50 text-cyan-600 flex items-center justify-center font-bold">
-                            🏍️
-                        </div>
-                    </div>
-                </Card>
-
-                <Card className="p-5">
-                    <div className="flex items-center justify-between">
-                        <div>
-                            <span className="text-xs font-bold uppercase tracking-wider text-[#7C8FAC]">Avg. Ticket Value</span>
-                            <h3 className="text-2xl font-extrabold text-indigo-600 mt-1">
-                                ₹{avgTicketValue.toLocaleString()}
-                            </h3>
-                        </div>
-                        <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold">
-                            📈
-                        </div>
-                    </div>
-                </Card>
-            </div>
-
-            {/* Main Charts Row */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {/* Revenue Bar Chart */}
-                <Card className="p-6">
-                    <div className="flex justify-between items-center mb-6">
-                        <div>
-                            <h3 className="text-lg font-bold text-[#2A3547]">Total Revenue Breakdown</h3>
-                            <p className="text-xs text-[#7C8FAC]">Income generated across rental transactions</p>
-                        </div>
-                        <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200/60">
-                            In Rupees (₹)
-                        </span>
-                    </div>
-                    
-                    <div className="h-72 w-full min-h-[280px]">
-                        {chartData.length === 0 ? (
-                            <div className="h-full w-full flex flex-col items-center justify-center text-center p-6 bg-[#F8FAFC] rounded-2xl border border-dashed border-[#EAEFF4]">
-                                <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-2xl mb-2">
-                                    📊
-                                </div>
-                                <h4 className="text-sm font-bold text-[#2A3547]">No Revenue Records Found</h4>
-                                <p className="text-xs text-[#7C8FAC] mt-1">No completed transactions found for the selected period.</p>
-                            </div>
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                <Panel>
+                    <PanelHeader title="Revenue" description="Paid amount per period" />
+                    <div className="px-3 sm:px-4 pb-4 h-80">
+                        {loading ? (
+                            <div className="h-full flex items-center justify-center"><Spinner /></div>
+                        ) : noData || totalRevenue === 0 ? (
+                            <EmptyState icon={<RupeeGlyph />} title="No revenue in this period" description="Try a wider date range." />
                         ) : (
-                            <ResponsiveContainer width="100%" height={280}>
-                                <BarChart data={chartData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-                                    <defs>
-                                        <linearGradient id="barRevGrad" x1="0" y1="0" x2="0" y2="1">
-                                            <stop offset="0%" stopColor="#084C3E" stopOpacity={1} />
-                                            <stop offset="100%" stopColor="#13DEB9" stopOpacity={0.8} />
-                                        </linearGradient>
-                                    </defs>
-                                    <CartesianGrid strokeDasharray="3 3" stroke="#EAEFF4" vertical={false} />
-                                    <XAxis dataKey="name" stroke="#7C8FAC" fontSize={11} tickLine={false} axisLine={{ stroke: '#EAEFF4' }} />
-                                    <YAxis stroke="#7C8FAC" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(val) => `₹${val}`} />
-                                    <Tooltip
-                                        contentStyle={{
-                                            backgroundColor: '#FFFFFF',
-                                            borderRadius: '12px',
-                                            border: '1px solid #EAEFF4',
-                                            boxShadow: '0 8px 24px rgba(0,0,0,0.08)',
-                                            fontSize: '12px',
-                                            fontWeight: 'bold',
-                                        }}
-                                        formatter={(value: any) => [`₹${Number(value || 0).toLocaleString()}`, 'Revenue']}
-                                    />
-                                    <Bar dataKey="revenue" fill="url(#barRevGrad)" radius={[6, 6, 0, 0]} maxBarSize={28} />
+                            <ResponsiveContainer width="100%" height="100%">
+                                <BarChart data={chartData} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
+                                    <CartesianGrid stroke="#EEF0F3" vertical={false} />
+                                    <XAxis dataKey="name" tickLine={false} axisLine={false} tick={axisTick} />
+                                    <YAxis tickLine={false} axisLine={false} width={64} tick={axisTick} tickFormatter={(v) => v >= 1000 ? `₹${Math.round(v / 1000)}k` : `₹${v}`} />
+                                    <Tooltip cursor={{ fill: 'rgba(8,76,62,0.05)' }} contentStyle={tooltipStyle} formatter={(value: any) => [formatINR(Number(value)), 'Revenue']} />
+                                    <Bar dataKey="revenue" fill="#084C3E" radius={[6, 6, 0, 0]} maxBarSize={36} />
                                 </BarChart>
                             </ResponsiveContainer>
                         )}
                     </div>
-                </Card>
+                </Panel>
 
-                {/* Booking Volume Area & Line Chart */}
-                <Card className="p-6">
-                    <div className="flex justify-between items-center mb-6">
-                        <div>
-                            <h3 className="text-lg font-bold text-[#2A3547]">Booking Volume Trend</h3>
-                            <p className="text-xs text-[#7C8FAC]">Completed and active reservation volume</p>
-                        </div>
-                        <span className="text-xs font-bold text-cyan-700 bg-cyan-50 px-3 py-1 rounded-full border border-cyan-200/60">
-                            Bookings Count
-                        </span>
-                    </div>
-                    
-                    <div className="h-72 w-full min-h-[280px]">
-                        {chartData.length === 0 ? (
-                            <div className="h-full w-full flex flex-col items-center justify-center text-center p-6 bg-[#F8FAFC] rounded-2xl border border-dashed border-[#EAEFF4]">
-                                <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-2xl mb-2">
-                                    🏍️
-                                </div>
-                                <h4 className="text-sm font-bold text-[#2A3547]">No Bookings Recorded</h4>
-                                <p className="text-xs text-[#7C8FAC] mt-1">No ride reservations found for the selected period.</p>
-                            </div>
+                <Panel>
+                    <PanelHeader title="Bookings" description="New bookings per period" />
+                    <div className="px-3 sm:px-4 pb-4 h-80">
+                        {loading ? (
+                            <div className="h-full flex items-center justify-center"><Spinner /></div>
+                        ) : noData || totalBookings === 0 ? (
+                            <EmptyState icon={<CalendarGlyph />} title="No bookings in this period" description="Try a wider date range." />
                         ) : (
-                            <ResponsiveContainer width="100%" height={280}>
-                                <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                            <ResponsiveContainer width="100%" height="100%">
+                                <AreaChart data={chartData} margin={{ top: 8, right: 12, left: -8, bottom: 0 }}>
                                     <defs>
-                                        <linearGradient id="areaBookGrad" x1="0" y1="0" x2="0" y2="1">
-                                            <stop offset="0%" stopColor="#03C9D7" stopOpacity={0.35} />
-                                            <stop offset="100%" stopColor="#03C9D7" stopOpacity={0.0} />
+                                        <linearGradient id="reportBookingsFill" x1="0" y1="0" x2="0" y2="1">
+                                            <stop offset="0%" stopColor="#0EA5E9" stopOpacity={0.22} />
+                                            <stop offset="100%" stopColor="#0EA5E9" stopOpacity={0} />
                                         </linearGradient>
                                     </defs>
-                                    <CartesianGrid strokeDasharray="3 3" stroke="#EAEFF4" vertical={false} />
-                                    <XAxis dataKey="name" stroke="#7C8FAC" fontSize={11} tickLine={false} axisLine={{ stroke: '#EAEFF4' }} />
-                                    <YAxis stroke="#7C8FAC" fontSize={11} tickLine={false} axisLine={false} />
-                                    <Tooltip
-                                        contentStyle={{
-                                            backgroundColor: '#FFFFFF',
-                                            borderRadius: '12px',
-                                            border: '1px solid #EAEFF4',
-                                            boxShadow: '0 8px 24px rgba(0,0,0,0.08)',
-                                            fontSize: '12px',
-                                            fontWeight: 'bold',
-                                        }}
-                                        formatter={(value: any) => [`${value} Bookings`, 'Volume']}
-                                    />
-                                    <Area
-                                        type="monotone"
-                                        dataKey="bookings"
-                                        stroke="#03C9D7"
-                                        strokeWidth={3}
-                                        fill="url(#areaBookGrad)"
-                                        dot={{ fill: '#03C9D7', r: 3, strokeWidth: 2, stroke: '#FFFFFF' }}
-                                        activeDot={{ r: 6 }}
-                                        name="Bookings"
-                                    />
+                                    <CartesianGrid stroke="#EEF0F3" vertical={false} />
+                                    <XAxis dataKey="name" tickLine={false} axisLine={false} tick={axisTick} />
+                                    <YAxis tickLine={false} axisLine={false} allowDecimals={false} tick={axisTick} />
+                                    <Tooltip contentStyle={tooltipStyle} formatter={(value: any) => [value, 'Bookings']} />
+                                    <Area type="monotone" dataKey="bookings" stroke="#0EA5E9" strokeWidth={2.5} fill="url(#reportBookingsFill)" dot={{ r: 3, fill: '#0EA5E9', stroke: '#fff', strokeWidth: 2 }} activeDot={{ r: 5 }} />
                                 </AreaChart>
                             </ResponsiveContainer>
                         )}
                     </div>
-                </Card>
+                </Panel>
             </div>
-
-            {/* Export Card */}
-            <Card className="p-6 bg-gradient-to-r from-white to-[#F8FAFC]">
-                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                    <div>
-                        <h3 className="text-lg font-bold text-[#2A3547]">Export Financial Audit Reports</h3>
-                        <p className="text-xs text-[#7C8FAC] mt-0.5">Download formatted spreadsheets or PDF summary for business reporting</p>
-                    </div>
-                    <div className="flex gap-3">
-                        <button
-                            onClick={exportToExcel}
-                            className="px-5 py-2.5 rounded-full text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm hover:shadow-md transition-all flex items-center gap-2"
-                        >
-                            <DocumentDownloadIcon className="w-4 h-4" />
-                            <span>Export Excel (.xlsx)</span>
-                        </button>
-                        <button
-                            onClick={exportToPDF}
-                            className="px-5 py-2.5 rounded-full text-xs font-bold text-white bg-[#084C3E] hover:bg-[#052D24] shadow-sm hover:shadow-md transition-all flex items-center gap-2"
-                        >
-                            <DocumentDownloadIcon className="w-4 h-4" />
-                            <span>Export PDF Audit</span>
-                        </button>
-                    </div>
-                </div>
-            </Card>
         </div>
     );
 };

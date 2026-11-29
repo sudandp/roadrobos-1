@@ -1,89 +1,40 @@
-import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
+import { corsHeaders, errorResponse, json, prepareIntent, publicQuote, serviceClient } from '../_shared/booking.ts';
+import { createOrder, razorpayKeys } from '../_shared/razorpay.ts';
 
-const corsHeaders = {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-}
-
+// Starts an online booking: prices it on the server, stores an immutable intent,
+// and creates a Razorpay order for exactly that amount. Any price fields sent by
+// the browser (totalPayable, baseFare, platformFee, discountAmount) are ignored.
 serve(async (req) => {
-    if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders })
+  if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders });
+  if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
 
-    try {
-        // We don't need Supabase client here anymore for DB inserts, 
-        // but we might keep it if we want to validate something in future.
-        // For now, we just proceed to generic Razorpay order creation.
+  try {
+    const { keyId } = razorpayKeys();
+    const supabase = serviceClient();
+    const body = await req.json();
+    const { intentId, bookingRef, quote } = await prepareIntent(supabase, req, body, 'ONLINE');
 
-        const reqData = await req.json()
-        console.log('Received Payload:', JSON.stringify(reqData, null, 2))
-        const { totalPayable, user: rider } = reqData
+    const order = await createOrder(quote.amountPaise, bookingRef, { booking_ref: bookingRef, intent_id: intentId });
+    if (order.amount !== quote.amountPaise || order.currency !== 'INR') throw new Error('Razorpay order amount mismatch');
 
-        // 1. Generate Booking ID (Reference for Razorpay)
-        const bookingId = `BK${Date.now()}`
+    const { error } = await supabase
+      .from('booking_intents')
+      .update({ razorpay_order_id: order.id })
+      .eq('id', intentId)
+      .is('razorpay_order_id', null);
+    if (error) throw error;
 
-        // 2. Create Razorpay Order
-        const key_id = Deno.env.get('RAZORPAY_KEY_ID')
-        const key_secret = Deno.env.get('RAZORPAY_KEY_SECRET')
-
-        if (!key_id || !key_secret) {
-            console.error('Razorpay Error: Missing Keys')
-            throw new Error('Razorpay keys not configured')
-        }
-
-        const auth = btoa(`${key_id}:${key_secret}`)
-        const amountInPaise = Math.round((totalPayable || 0) * 100)
-
-        // Ensure receipt is valid string (max 40 chars)
-        const receiptId = String(bookingId || '').substring(0, 40) || `bk_${Date.now()}`
-
-        // Sanitize notes - Razorpay REQUIRES string values for notes
-        const notes = {
-            booking_id: String(bookingId || ''),
-            user_id: String(rider?.userId || 'guest'),
-            user_email: String(rider?.emailId || '').substring(0, 50)
-        }
-
-        console.log('Creating Razorpay Order:', { amount: amountInPaise, currency: 'INR', receipt: receiptId, notes })
-
-        const rpRes = await fetch('https://api.razorpay.com/v1/orders', {
-            method: 'POST',
-            headers: {
-                'Authorization': `Basic ${auth}`,
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                amount: amountInPaise,
-                currency: 'INR',
-                receipt: receiptId,
-                notes: notes
-            })
-        })
-
-        const order = await rpRes.json()
-
-        if (order.error) {
-            console.error('Razorpay API Error:', JSON.stringify(order))
-            throw new Error(order.error.description || 'Razorpay Order Creation Failed')
-        }
-
-        console.log('Razorpay Order Created:', order.id)
-
-        return new Response(
-            JSON.stringify({
-                success: true,
-                bookingId: bookingId,
-                razorpayOrderId: order.id,
-                amount: order.amount,
-                currency: order.currency,
-                key: key_id
-            }),
-            { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        )
-
-    } catch (error: any) {
-        return new Response(
-            JSON.stringify({ error: error.message }),
-            { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        )
-    }
-})
+    return json({
+      success: true,
+      bookingId: bookingRef,
+      razorpayOrderId: order.id,
+      amount: order.amount,
+      currency: order.currency,
+      key: keyId,
+      quote: publicQuote(quote),
+    });
+  } catch (error) {
+    return errorResponse(error, 'Create online booking');
+  }
+});

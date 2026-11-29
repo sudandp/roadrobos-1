@@ -53,9 +53,9 @@ serve(async (req) => {
             .single()
 
         if (error) {
-            console.error('Error inserting application:', error)
+            console.error('Error inserting application:', error.code || 'unknown')
             return new Response(
-                JSON.stringify({ success: false, error: error.message }),
+                JSON.stringify({ success: false, error: 'Application could not be submitted.' }),
                 { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
             )
         }
@@ -66,9 +66,9 @@ serve(async (req) => {
         )
 
     } catch (error) {
-        console.error('Unexpected error:', error)
+        console.error('Unexpected application error:', error instanceof Error ? error.name : 'unknown')
         return new Response(
-            JSON.stringify({ success: false, error: error.message }),
+            JSON.stringify({ success: false, error: 'Application could not be submitted.' }),
             { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         )
     }

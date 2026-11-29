@@ -386,3 +386,12 @@ s3_region = "env(S3_REGION)"
 s3_access_key = "env(S3_ACCESS_KEY)"
 # Configures AWS_SECRET_ACCESS_KEY for S3 bucket
 s3_secret_key = "env(S3_SECRET_KEY)"
+
+# Booking can be completed as a guest. The function validates file uploads and
+# requires a Supabase admin session before returning decrypted documents.
+[functions.secure-document]
+verify_jwt = false
+
+# Called by Razorpay servers; authenticated by the X-Razorpay-Signature HMAC instead.
+[functions.razorpay-webhook]
+verify_jwt = false

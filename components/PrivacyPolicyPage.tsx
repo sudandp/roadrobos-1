@@ -130,7 +130,7 @@ const PrivacyPolicyPage: React.FC = () => {
                             Security of Your Information
                         </h2>
                         <p>
-                            We employ administrative, technical, and physical security measures (including SSL encryption and tokenized authentication) to protect your personal information. While we strive to use commercially acceptable means of protecting your data, please note that no transmission over the internet is completely infallible.
+                            We employ administrative, technical, and physical security measures (including SSL encryption and tokenized authentication) to protect your personal information. New identity documents uploaded during booking are encrypted before storage and are available only to authorized staff for verification. While we strive to use commercially acceptable means of protecting your data, please note that no transmission over the internet is completely infallible.
                         </p>
                     </section>
 

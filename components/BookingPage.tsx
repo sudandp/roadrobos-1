@@ -1,14 +1,266 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { type Bike, type SearchParams, type BookingDetails, type Offer, type RiderInformation, COMPANY_INFO } from '../types';
-import { bikes } from '../constants';
 import { ArrowRightIcon, CheckCircleIcon, CreditCardIcon, DocumentTextIcon, UserCircleIcon, XIcon, ShieldCheckIcon, CameraIcon } from './icons/Icons';
-import { calculateFare } from '../src/utils/pricing';
+import { calculateFare, getDeposit } from '../src/utils/pricing';
 import { uploadBookingDocuments } from '../src/utils/fileUpload';
-import api, { paymentAPI } from '../src/api';
+import api, { paymentAPI, type ServerQuote } from '../src/api';
 import { supabase } from '../src/supabaseClient'; // Import supabase directly
 import { RAZORPAY_KEY_ID } from '../constants';
-import DocumentScanner from './DocumentScanner';
-import { type ParsedDocumentData } from '../src/utils/ocrEngine';
+import CameraCapture from './CameraCapture';
+import { type ParsedDocumentData, type OcrDocType } from '../src/utils/ocrEngine';
+
+const DocumentScanner = React.lazy(() => import('./DocumentScanner'));
+const loadOcrEngine = () => import('../src/utils/ocrEngine');
+
+type DocType = 'Aadhaar' | 'PAN';
+type DocSlot = 'Aadhaar' | 'AadhaarBack' | 'PAN' | 'LocalProof';
+type NameSource = 'AadhaarQR' | 'PAN' | 'AadhaarOCR';
+const SOURCE_RANK: Record<NameSource, number> = { AadhaarOCR: 1, PAN: 2, AadhaarQR: 3 };
+type OcrStatus = {
+  status: 'idle' | 'reading' | 'done' | 'failed';
+  message?: string;
+  progress?: number;            // 0–100 while reading
+  data?: ParsedDocumentData;    // what was extracted (also kept on failure when available)
+  errorDetail?: string;         // technical reason when reading failed
+};
+const MAX_DOC_BYTES = 10 * 1024 * 1024;
+
+// Live panel showing exactly what was read from one uploaded card
+const ExtractedDataModal: React.FC<{ title: string; ocr: OcrStatus; onClose: () => void }> = ({ title, ocr, onClose }) => {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const d = ocr.data;
+  const rows: { label: string; value?: string; note?: React.ReactNode }[] = d ? [
+    { label: 'Name', value: d.userName },
+    {
+      label: d.documentType === 'PAN' ? 'PAN number' : 'Aadhaar number',
+      value: d.idNumber ? (d.documentType === 'Aadhaar' ? d.idNumber.replace(/(\d{4})(\d{4})(\d{4})/, '$1 $2 $3') : d.idNumber) : undefined,
+      note: d.documentType === 'Aadhaar' && d.idNumber
+        ? <>
+            {d.idChecksumValid
+              ? <span className="text-emerald-700">✓ valid Aadhaar checksum</span>
+              : <span className="text-amber-700">⚠ checksum failed — please verify</span>}
+            {d.qr?.numberMatchesQr === true && <span className="block text-emerald-700">✓ last 4 digits match the QR code</span>}
+            {d.qr?.numberMatchesQr === false && <span className="block text-red-600">✗ does not match the QR code (…{d.qr.uidLast4}) — please verify</span>}
+          </>
+        : d.qr?.uidLast4 ? <span className="text-gray-500">QR shows number ending …{d.qr.uidLast4}</span> : undefined,
+    },
+    { label: 'Date of birth', value: d.dob },
+    ...(d.qr?.gender ? [{ label: 'Gender', value: d.qr.gender }] : []),
+    { label: 'Address', value: d.address },
+  ] : [];
+
+  return (
+    <div className="fixed inset-0 z-[120] bg-black/50 flex items-center justify-center p-4" onClick={onClose} role="dialog" aria-modal="true" aria-label={`${title} — extracted data`}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[85vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
+        <div className="px-5 py-4 border-b flex items-center justify-between">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Extracted data</p>
+            <h3 className="text-lg font-bold text-gray-900">{title}</h3>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" className="w-9 h-9 rounded-full hover:bg-gray-100 text-gray-500 text-xl leading-none">×</button>
+        </div>
+
+        <div className="p-5 overflow-y-auto space-y-5">
+          {ocr.status === 'reading' && (
+            <div>
+              <div className="flex justify-between text-xs font-semibold text-primary mb-1.5">
+                <span>Reading card on your device…</span>
+                <span>{ocr.progress ?? 0}%</span>
+              </div>
+              <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
+                <div className="h-full bg-primary transition-all duration-300" style={{ width: `${ocr.progress ?? 0}%` }} />
+              </div>
+            </div>
+          )}
+
+          {ocr.status !== 'reading' && !d && (
+            <div className="space-y-2">
+              <p className="text-sm text-amber-700">{ocr.message || 'No data could be read from this card.'}</p>
+              {ocr.errorDetail && (
+                <p className="text-xs font-mono bg-gray-50 border border-gray-100 rounded-lg p-2 text-gray-600 break-words">Reason: {ocr.errorDetail}</p>
+              )}
+            </div>
+          )}
+          {ocr.status === 'failed' && d && (
+            <p className="text-sm text-amber-700">No name, number or address could be found in the text below. A sharper photo of the card itself (not a screenshot of the whole page) usually fixes this.</p>
+          )}
+
+          {d && (
+            <>
+              {d.documentType === 'Aadhaar' && (
+                d.qr
+                  ? <div className="flex items-start gap-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-800">
+                      <span aria-hidden="true">▣</span>
+                      <span><strong>Read from the Aadhaar QR code</strong> — name, date of birth{d.qr.gender ? ', gender' : ''} and address are exactly as issued by UIDAI.</span>
+                    </div>
+                  : <div className="p-3 rounded-xl bg-gray-50 border border-gray-200 text-xs text-gray-600">
+                      No QR code found on this image — details were read from the printed text. For best results, include the QR code in the photo.
+                    </div>
+              )}
+              <dl className="divide-y divide-gray-100 border border-gray-100 rounded-xl">
+                {rows.map(r => (
+                  <div key={r.label} className="grid grid-cols-3 gap-3 px-4 py-3">
+                    <dt className="text-xs font-semibold text-gray-500 pt-0.5">{r.label}</dt>
+                    <dd className="col-span-2 text-sm">
+                      {r.value
+                        ? <span className="font-semibold text-gray-900 break-words">{r.value}</span>
+                        : <span className="text-gray-400 italic">Not found</span>}
+                      {r.note && <div className="text-xs mt-0.5">{r.note}</div>}
+                    </dd>
+                  </div>
+                ))}
+                <div className="grid grid-cols-3 gap-3 px-4 py-3">
+                  <dt className="text-xs font-semibold text-gray-500 pt-0.5">{d.qr ? 'Accuracy (QR)' : 'Read accuracy'}</dt>
+                  <dd className="col-span-2">
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                        <div className={`h-full ${d.confidence >= 80 ? 'bg-emerald-500' : d.confidence >= 60 ? 'bg-amber-500' : 'bg-red-500'}`} style={{ width: `${d.confidence}%` }} />
+                      </div>
+                      <span className="text-xs font-semibold text-gray-700">{d.confidence}%</span>
+                    </div>
+                    {d.confidence < 60 && <p className="text-xs text-amber-700 mt-1">Low — a sharper, well-lit photo will read better.</p>}
+                  </dd>
+                </div>
+              </dl>
+
+              {d.lowResolution && (
+                <p className="text-xs p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800">
+                  This image is only {d.imageSize?.width}×{d.imageSize?.height} pixels, so small print (name, date of birth, address) is too tiny to read reliably.
+                  Upload a clear phone photo of the card, or the e-Aadhaar PDF downloaded from UIDAI.
+                </p>
+              )}
+              {d.rawLines && d.rawLines.length > 0 && (
+                <details className="group">
+                  <summary className="cursor-pointer text-sm font-semibold text-primary select-none">
+                    Text read from the card ({d.rawLines.length} lines)
+                  </summary>
+                  <pre className="mt-2 p-3 bg-gray-50 border border-gray-100 rounded-lg text-xs text-gray-700 whitespace-pre-wrap break-words max-h-60 overflow-y-auto font-mono">{d.rawLines.join('\n')}</pre>
+                  <p className="text-[11px] text-gray-400 mt-1"># = word skipped because it was unclear (often Hindi text).</p>
+                </details>
+              )}
+            </>
+          )}
+
+          <p className="text-[11px] text-gray-400">Read on your device — the card image is not sent anywhere for reading.</p>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// Compact upload tile: choose file or take a photo, then shows preview + read status
+const DocumentUpload: React.FC<{
+  label: string;
+  hint?: string;
+  required?: boolean;
+  idPrefix: string;
+  file: File | null;
+  ocr: OcrStatus;
+  error?: string;
+  onFile: (file: File | null) => void;
+}> = ({ label, hint, required = true, idPrefix, file, ocr, error, onFile }) => {
+  const [preview, setPreview] = useState<string | null>(null);
+  const [showData, setShowData] = useState(false);
+  const [showCamera, setShowCamera] = useState(false);
+  const nativeCameraRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!file || !file.type.startsWith('image/')) { setPreview(null); return; }
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  const pick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    onFile(e.target.files?.[0] ?? null);
+    e.target.value = ''; // allow re-selecting the same file
+  };
+  const btn = 'flex-1 inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg text-sm font-semibold border transition-colors cursor-pointer focus-within:ring-2 focus-within:ring-primary/40';
+
+  return (
+    <div>
+      <p className="block text-sm font-medium text-gray-700 mb-2">{label}{required ? ' *' : ' (optional)'}</p>
+      <div className={`rounded-xl border-2 border-dashed p-3 transition-colors ${error ? 'border-red-400 bg-red-50/40' : file ? 'border-emerald-300 bg-emerald-50/40' : 'border-gray-300 bg-gray-50 hover:border-primary'}`}>
+        {file ? (
+          <div>
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 shrink-0 rounded-lg bg-white border border-gray-200 overflow-hidden flex items-center justify-center">
+                {preview
+                  ? <img src={preview} alt={`${label} preview`} className="w-full h-full object-cover" />
+                  : <span className="text-[10px] font-bold text-red-600">PDF</span>}
+              </div>
+              <p className="min-w-0 flex-1 text-sm font-semibold text-gray-800 truncate" title={file.name}>{file.name}</p>
+              <button
+                type="button"
+                onClick={() => setShowData(true)}
+                className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-primary hover:bg-primary hover:text-white border border-primary/30 transition-colors"
+                aria-label={`View data extracted from ${label}`}
+                title="View extracted data"
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
+              </button>
+              <button
+                type="button"
+                onClick={() => onFile(null)}
+                className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-gray-500 hover:bg-red-50 hover:text-red-600 border border-gray-200 transition-colors"
+                aria-label={`Remove ${label}`}
+                title="Remove"
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+              </button>
+            </div>
+
+            {/* Status — full width under the file row */}
+            <div className="mt-2 text-xs leading-snug">
+              {ocr.status === 'reading' && (
+                <div>
+                  <div className="flex justify-between text-primary font-medium mb-1">
+                    <span>Reading card…</span><span>{ocr.progress ?? 0}%</span>
+                  </div>
+                  <div className="h-1.5 bg-white rounded-full overflow-hidden border border-emerald-100">
+                    <div className="h-full bg-primary transition-all duration-300" style={{ width: `${ocr.progress ?? 0}%` }} />
+                  </div>
+                </div>
+              )}
+              {ocr.status === 'done' && <p className="text-emerald-700">✓ {ocr.message}</p>}
+              {ocr.status === 'failed' && <p className="text-amber-700">{ocr.message}</p>}
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            <label className={`${btn} bg-white border-primary text-primary hover:bg-primary hover:text-white`}>
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M16 8l-4-4m0 0L8 8m4-4v12" /></svg>
+              Upload
+              <input id={`${idPrefix}-upload`} type="file" accept=".pdf,.jpg,.jpeg,.png" className="sr-only" onChange={pick} />
+            </label>
+            {/* Opens the in-page camera; falls back to the device's native camera picker if unavailable */}
+            <button type="button" onClick={() => setShowCamera(true)} className={`${btn} bg-white border-gray-300 text-gray-700 hover:border-primary hover:text-primary`}>
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+              Take Photo
+            </button>
+            <input ref={nativeCameraRef} id={`${idPrefix}-camera`} type="file" accept="image/*" capture="environment" className="sr-only" tabIndex={-1} onChange={pick} />
+          </div>
+        )}
+      </div>
+      {error
+        ? <p className="text-red-500 text-xs mt-1">⚠️ {error}</p>
+        : !file && <p className="text-xs text-gray-400 mt-1">{hint ? `${hint} · ` : ''}PDF, JPG or PNG · max 10MB</p>}
+      {showData && file && <ExtractedDataModal title={label} ocr={ocr} onClose={() => setShowData(false)} />}
+      {showCamera && (
+        <CameraCapture
+          title={label}
+          onCapture={f => onFile(f)}
+          onClose={() => setShowCamera(false)}
+          onFallback={() => nativeCameraRef.current?.click()}
+        />
+      )}
+    </div>
+  );
+};
 
 interface BookingPageProps {
   bookingDetails: Omit<BookingDetails, 'user' | 'bookingId' | 'transactionId'>;
@@ -66,6 +318,14 @@ const ProgressIndicator: React.FC<{ step: number }> = ({ step }) => {
 
 
 
+const getVehicleCategory = (bike: Bike) => {
+  if (bike.type === 'Electric' || bike.type === 'Scooter') return 'Scooter';
+  if (bike.type === 'Gear') return 'Motorcycle';
+  return 'Superbike';
+};
+
+const getVehicleColor = (bike: Bike) => bike.name.match(/\(([^)]+)\)\s*$/)?.[1] || '';
+
 const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBooking, onBack, offers, usedCoupons }) => {
   const { bike, searchParams, addons, totalFare } = bookingDetails;
   const [step, setStep] = useState(0);
@@ -92,8 +352,8 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
     returnDate: searchParams.dropDate,
     vehicleName: bike.name,
     vehicleType: bike.type,
-    vehicleCategory: '',
-    vehicleColor: '',
+    vehicleCategory: getVehicleCategory(bike),
+    vehicleColor: getVehicleColor(bike),
     vehicleIdNumber: ''
   });
 
@@ -102,6 +362,8 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
 
   const [drivingLicenceFile, setDrivingLicenceFile] = useState<File | null>(null);
   const [aadhaarFile, setAadhaarFile] = useState<File | null>(null);
+  const [aadhaarBackFile, setAadhaarBackFile] = useState<File | null>(null);
+  const [localProofFile, setLocalProofFile] = useState<File | null>(null);
   const [panCardFile, setPanCardFile] = useState<File | null>(null);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [documentsAcknowledged, setDocumentsAcknowledged] = useState(false);
@@ -125,16 +387,6 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
     dropTime: searchParams.dropTime,
     addons,
     paymentMode: 'ONLINE'
-  });
-
-  const cashFareDetails = calculateFare({
-    bike,
-    pickupDate: searchParams.pickupDate,
-    pickupTime: searchParams.pickupTime,
-    dropDate: searchParams.dropDate,
-    dropTime: searchParams.dropTime,
-    addons,
-    paymentMode: 'CASH'
   });
 
   // Derived totals with discount applied
@@ -202,15 +454,179 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
   }, [step, applicationNumber, loadingAppNumber]);
 
   const handleRiderInfoChange = (field: keyof RiderInformation, value: any) => {
-    // Auto-set vehicle type when vehicle name is selected
-    if (field === 'vehicleName') {
-      const selectedBike = bikes.find(b => b.name === value);
-      if (selectedBike) {
-        setRiderInfo(prev => ({ ...prev, vehicleName: value, vehicleType: selectedBike.type }));
+    setRiderInfo(prev => ({ ...prev, [field]: value }));
+  };
+
+  // ---- Upload → read card → auto-fill ----
+  const riderInfoRef = useRef(riderInfo);
+  riderInfoRef.current = riderInfo;
+  const ocrRunId = useRef<Record<DocSlot, number>>({ Aadhaar: 0, AadhaarBack: 0, PAN: 0, LocalProof: 0 });
+  const autoFilledName = useRef<{ value?: string; source?: NameSource }>({});
+  const autoFilledAddress = useRef<{ value?: string; fromQr?: boolean }>({});
+  const autoFilledLocalAddress = useRef<string | undefined>(undefined);
+  const [ocrState, setOcrState] = useState<Record<DocSlot, OcrStatus>>({
+    Aadhaar: { status: 'idle' },
+    AadhaarBack: { status: 'idle' },
+    PAN: { status: 'idle' },
+    LocalProof: { status: 'idle' },
+  });
+
+  const handleDocumentFile = async (slot: DocSlot, file: File | null) => {
+    const isBack = slot === 'AadhaarBack';
+    const isLocalProof = slot === 'LocalProof';
+    // Local address proof: use the Aadhaar parser if the customer picked Aadhaar as proof, else the generic bill/agreement parser
+    const type: OcrDocType = slot === 'PAN' ? 'PAN'
+      : isLocalProof ? (riderInfoRef.current.localAddressProof === 'Aadhaar Card' ? 'Aadhaar' : 'AddressProof')
+      : 'Aadhaar';
+    const errorKey = slot === 'Aadhaar' ? 'aadhaarDocument' : slot === 'AadhaarBack' ? 'aadhaarBackDocument'
+      : isLocalProof ? 'localAddressProofDocument' : 'panCardDocument';
+    const setFile = slot === 'Aadhaar' ? setAadhaarFile : slot === 'AadhaarBack' ? setAadhaarBackFile
+      : isLocalProof ? setLocalProofFile : setPanCardFile;
+    const isRiderDocField = slot === 'Aadhaar' || slot === 'PAN'; // these have a matching riderInfo field
+    const runId = ++ocrRunId.current[slot]; // ignore results from an earlier, replaced file
+
+    if (!file) {
+      setFile(null);
+      if (isRiderDocField) handleRiderInfoChange(errorKey as keyof RiderInformation, '');
+      setOcrState(s => ({ ...s, [slot]: { status: 'idle' } }));
+      return;
+    }
+
+    const okType = ['application/pdf', 'image/jpeg', 'image/png'].includes(file.type);
+    if (!okType || file.size > MAX_DOC_BYTES) {
+      setErrors(e => ({ ...e, [errorKey]: !okType ? 'Please upload a PDF, JPG or PNG file.' : 'File is larger than 10MB. Please upload a smaller file.' }));
+      return;
+    }
+
+    setFile(file);
+    if (isRiderDocField) handleRiderInfoChange(errorKey as keyof RiderInformation, file.name);
+    setErrors(e => { const { [errorKey]: _removed, ...rest } = e; return rest; });
+    setOcrState(s => ({ ...s, [slot]: { status: 'reading', progress: 0 } }));
+
+    try {
+      const { performOCR } = await loadOcrEngine();
+      const data = await performOCR(file, type, p => {
+        if (runId !== ocrRunId.current[slot]) return;
+        setOcrState(s => (s[slot].status === 'reading' ? { ...s, [slot]: { ...s[slot], progress: p } } : s));
+      });
+      if (runId !== ocrRunId.current[slot]) return;
+
+      const current = riderInfoRef.current;
+
+      // Local address proof only fills the Local Address (never replaces what the customer typed)
+      if (isLocalProof) {
+        const localAddr = data.address?.trim();
+        const localIsOurs = !!current.localAddress && current.localAddress === autoFilledLocalAddress.current;
+        const canFill = !!localAddr && (!current.localAddress?.trim() || localIsOurs) && localAddr !== current.localAddress;
+        if (canFill) {
+          setRiderInfo(prev => ({ ...prev, localAddress: localAddr }));
+          autoFilledLocalAddress.current = localAddr;
+          setErrors(e => { const { localAddress: _r, ...rest } = e; return rest; });
+        }
+        const sizeNote = data.lowResolution ? ' Image is small — a clearer photo will read better.' : '';
+        setOcrState(s => ({
+          ...s,
+          [slot]: {
+            status: 'done',
+            data,
+            message: canFill ? 'Filled local address — please check.'
+              : localAddr ? 'Uploaded. Address found — your typed address was kept.'
+              : `Uploaded. Address not found — please type it.${sizeNote}`,
+          },
+        }));
         return;
       }
+
+      const updates: Partial<RiderInformation> = {};
+      const filled: string[] = [];
+      const name = data.userName?.trim();
+      const id = data.idNumber || '';
+
+      // Only fill fields that are empty or invalid — never overwrite what the customer typed
+      if (type === 'Aadhaar' && /^\d{12}$/.test(id) && !/^\d{12}$/.test(current.aadhaarNumber || '')) {
+        updates.aadhaarNumber = id; filled.push('Aadhaar number');
+      }
+      if (type === 'PAN' && /^[A-Z]{5}\d{4}[A-Z]$/.test(id) && !/^[A-Z]{5}\d{4}[A-Z]$/.test(current.panNumber || '')) {
+        updates.panNumber = id; filled.push('PAN number');
+      }
+      // Source reliability: Aadhaar QR (exact UIDAI data) > PAN (English-only print) > Aadhaar OCR.
+      // A better source replaces a value WE auto-filled earlier; a value the customer typed is never replaced.
+      const source: NameSource = data.qr ? 'AadhaarQR' : type === 'PAN' ? 'PAN' : 'AadhaarOCR';
+      const nameIsOurs = !!current.userName && current.userName === autoFilledName.current.value;
+      const nameUpgrade = nameIsOurs && SOURCE_RANK[source] > SOURCE_RANK[autoFilledName.current.source || 'AadhaarOCR'];
+      // The back of the card has no printed name, so only trust a back-side name when it came from the QR
+      if ((!isBack || data.qr) && name && (!current.userName?.trim() || nameUpgrade) && name !== current.userName) {
+        updates.userName = name; filled.push('name');
+        autoFilledName.current = { value: name, source };
+      }
+      const address = data.address?.trim();
+      const addressIsOurs = !!current.permanentAddress && current.permanentAddress === autoFilledAddress.current.value;
+      const addressUpgrade = addressIsOurs && !!data.qr && !autoFilledAddress.current.fromQr;
+      if (type === 'Aadhaar' && address && (!current.permanentAddress?.trim() || addressUpgrade) && address !== current.permanentAddress) {
+        updates.permanentAddress = address; filled.push('permanent address');
+        autoFilledAddress.current = { value: address, fromQr: !!data.qr };
+      }
+
+      if (filled.length) {
+        setRiderInfo(prev => ({ ...prev, ...updates }));
+        setErrors(e => {
+          const next = { ...e };
+          Object.keys(updates).forEach(k => delete next[k]);
+          return next;
+        });
+      }
+      const addressMissing = !updates.permanentAddress && !current.permanentAddress?.trim();
+      const addressHint = !addressMissing ? ''
+        : isBack ? ' Address not found — please type it.'
+        : slot === 'Aadhaar' && !aadhaarBackFile ? ' Add the back side for address.'
+        : '';
+      const nameHint = !isBack && !updates.userName && !current.userName?.trim()
+        ? ' Name not found — please type it.'
+        : '';
+      // Tiny screenshots (e.g. 253×169) can't hold readable name/address text — say so plainly
+      const sizeHint = data.lowResolution && (nameHint || addressHint)
+        ? ` Image is very small (${data.imageSize?.width}×${data.imageSize?.height}) — a clearer photo or the e-Aadhaar PDF will read better.`
+        : '';
+      setOcrState(s => ({
+        ...s,
+        [slot]: {
+          status: 'done',
+          data,
+          message: filled.length
+            ? `Filled ${filled.join(', ')}.${nameHint}${addressHint}${sizeHint}`
+            : `Uploaded.${nameHint}${addressHint}${sizeHint}`,
+        },
+      }));
+    } catch (err: any) {
+      if (runId !== ocrRunId.current[slot]) return;
+      const code = err?.message;
+      setOcrState(s => ({
+        ...s,
+        [slot]: {
+          status: 'failed',
+          data: err?.partial,
+          errorDetail: err?.detail,
+          message: code === 'NO_FIELDS_FOUND'
+            ? 'Uploaded. No details found on this image — tap 👁 to see what was read.'
+            : code === 'OCR_UNAVAILABLE'
+              ? 'Uploaded. Auto-fill unavailable right now — please type the details.'
+              : 'Uploaded, but reading failed — tap 👁 for details, or type them.',
+        },
+      }));
     }
-    setRiderInfo(prev => ({ ...prev, [field]: value }));
+  };
+
+  // Front + back are stored as one image in the existing Aadhaar document slot (no DB change needed)
+  const getAadhaarUploadFile = async (): Promise<File | undefined> => {
+    if (!aadhaarFile) return undefined;
+    if (aadhaarFile.type === 'application/pdf') return aadhaarFile;
+    if (!aadhaarBackFile) return aadhaarFile;
+    try {
+      const { combineDocumentSides } = await loadOcrEngine();
+      return await combineDocumentSides(aadhaarFile, aadhaarBackFile);
+    } catch {
+      throw new Error('Could not prepare both sides of your Aadhaar card. Please upload the images again.');
+    }
   };
 
   const handleScannerData = (data: Partial<ParsedDocumentData>, file?: File) => {
@@ -242,7 +658,13 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
       return;
     }
 
-    // Additional validation (e.g., min booking value) can be added here
+    // Same expiry rule as the server (valid through the end of that day, IST).
+    // Minimum-booking and city rules are enforced by the server at checkout.
+    const todayIst = new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(coupon.validityDate?.trim() || '') && coupon.validityDate.trim() < todayIst) {
+      setCouponError('This coupon has expired.');
+      return;
+    }
 
     let discountAmount = 0;
 
@@ -285,7 +707,11 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
     } else if (!/^\d{12}$/.test(riderInfo.aadhaarNumber)) {
       newErrors.aadhaarNumber = 'Invalid Aadhaar number (must be 12 digits).';
     }
-    if (!aadhaarFile) newErrors.aadhaarDocument = 'Aadhaar card document is required.';
+    if (!aadhaarFile) newErrors.aadhaarDocument = 'Aadhaar card front side is required.';
+    // e-Aadhaar PDFs already contain both sides; photos need the back too
+    if (aadhaarFile && aadhaarFile.type !== 'application/pdf' && !aadhaarBackFile) {
+      newErrors.aadhaarBackDocument = 'Aadhaar card back side is required.';
+    }
 
     // PAN Validation
     if (!riderInfo.panNumber) {
@@ -294,7 +720,6 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
       newErrors.panNumber = 'Invalid PAN format (e.g., ABCDE1234F).';
     }
     if (!panCardFile) newErrors.panCardDocument = 'PAN card document is required.';
-    if (!riderInfo.vehicleIdNumber) newErrors.vehicleIdNumber = 'Vehicle ID number is required.';
     // Driving License - Only required for non-electric vehicles
     if (bike.type !== 'Electric' && !drivingLicenceFile) {
       newErrors.document = 'Please upload your driving licence.';
@@ -333,9 +758,10 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
 
       // 2. Upload documents to Supabase Storage
       const documentUrls = await uploadBookingDocuments({
-        aadhaar: aadhaarFile || undefined,
+        aadhaar: await getAadhaarUploadFile(),
         pan: panCardFile || undefined,
-        license: bike.type !== 'Electric' ? (drivingLicenceFile || undefined) : undefined
+        license: bike.type !== 'Electric' ? (drivingLicenceFile || undefined) : undefined,
+        localAddressProof: localProofFile || undefined
       });
 
       // 3. Map frontend riderInfo to backend expected format  
@@ -350,32 +776,24 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
         idCardNumber: riderInfo.aadhaarNumber,
         // Add document URLs
         aadhaarDocumentUrl: documentUrls.aadhaarUrl,
+        localAddressProof: riderInfo.localAddressProof || undefined,
+        localAddressProofDocumentUrl: documentUrls.localAddressProofUrl,
         panDocumentUrl: documentUrls.panUrl,
         licenseDocumentUrl: documentUrls.licenseUrl
       };
 
-      // 2. Initiate Booking & Create Order using API
-      // Note: This now ONLY creates the Razorpay order, no DB insert yet.
-      const bookingPayload = {
-        bike,
+      // 2. The server prices the booking from database tariffs and creates the
+      // Razorpay order for that amount. Prices shown on this page are display only.
+      const data = await api.booking.initiate({
+        bikeId: bike.id,
         searchParams,
         user: apiUser,
         addons,
-        paymentMode: 'ONLINE',
-        baseFare: onlineFareDetails.baseFare,
-        platformFee: platformFee,
-        totalPayable: totalPayable,
-        paymentStatus: 'PENDING',
-        // Pass coupon details so backend knows about the discount
-        couponCode: appliedCoupon?.code || null,
-        discountAmount: discount || 0
-      };
+        couponCode: appliedCoupon?.code || null
+      });
 
-      // Use the API client methodology
-      const data = await api.booking.initiate(bookingPayload);
-
-      // Extract bookingId (generated ref) and order details
       const { bookingId, razorpayOrderId, amount, currency } = data;
+      const quote: ServerQuote = data.quote;
 
       // 3. Initialize Razorpay Checkout
       const options = {
@@ -387,21 +805,19 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
         order_id: razorpayOrderId,
         handler: async function (response: any) {
           try {
-            // 4. Verify Payment AND Create Booking
-            // We pass the bookingPayload so the backend can create the record now.
+            // 4. Server confirms the payment with Razorpay and creates the booking.
             const verifyResponse = await paymentAPI.verifyPayment({
               razorpay_order_id: response.razorpay_order_id,
               razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature,
-              booking_id: bookingId,
-              bookingData: { ...bookingPayload, bookingId } // Pass full data for creation
+              razorpay_signature: response.razorpay_signature
             });
 
             if (verifyResponse.success) {
               onConfirmBooking({
                 ...bookingDetails,
-                platformFee: platformFee,
-                totalPayable: totalPayable,
+                baseFare: quote.baseFare,
+                platformFee: quote.platformFee,
+                totalPayable: quote.totalPayable,
                 paymentMode: 'ONLINE',
                 paymentStatus: 'PAID',
                 // Use IDs from the final verification response
@@ -446,9 +862,10 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
     try {
       // STEP 1: Upload documents to Supabase Storage
       const documentUrls = await uploadBookingDocuments({
-        aadhaar: aadhaarFile || undefined,
+        aadhaar: await getAadhaarUploadFile(),
         pan: panCardFile || undefined,
-        license: bike.type !== 'Electric' ? (drivingLicenceFile || undefined) : undefined
+        license: bike.type !== 'Electric' ? (drivingLicenceFile || undefined) : undefined,
+        localAddressProof: localProofFile || undefined
       });
 
       // STEP 2: Map frontend riderInfo to backend expected format
@@ -464,30 +881,28 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
         rentalPeriodCommencementDate: riderInfo.rentalPeriodCommencementDate,
         // Add document URLs
         aadhaarDocumentUrl: documentUrls.aadhaarUrl,
+        localAddressProof: riderInfo.localAddressProof || undefined,
+        localAddressProofDocumentUrl: documentUrls.localAddressProofUrl,
         panDocumentUrl: documentUrls.panUrl,
         licenseDocumentUrl: documentUrls.licenseUrl
       };
 
-      const bookingPayload = {
-        bike,
+      // The server calculates the amount due at pickup (including any coupon).
+      const data = await api.booking.createCash({
+        bikeId: bike.id,
         searchParams,
         user: apiUser,
         addons,
-        paymentMode: 'CASH',
-        baseFare: cashFareDetails.baseFare,
-        platformFee: platformFee,
-        totalPayable: totalPayable,
-        paymentStatus: 'PENDING'
-      };
-
-      // Call backend endpoint for cash booking using API
-      const data = await api.booking.createCash(bookingPayload);
+        couponCode: appliedCoupon?.code || null
+      });
+      const quote: ServerQuote = data.quote;
 
       // Success
       onConfirmBooking({
         ...bookingDetails,
-        platformFee: platformFee,
-        totalPayable: totalPayable,
+        baseFare: quote.baseFare,
+        platformFee: quote.platformFee,
+        totalPayable: quote.totalPayable,
         paymentMode: 'CASH',
         paymentStatus: 'PENDING',
         bookingId: data.bookingId,
@@ -512,9 +927,6 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
 
   const inputClasses = (hasError: boolean) =>
     `mt-1 block w-full p-3 bg-white border rounded-lg focus:outline-none focus:ring-2 focus:ring-secondary/50 focus:border-input-focus disabled:bg-gray-100 disabled:cursor-not-allowed ${hasError ? 'border-error' : 'border-input'}`;
-
-  const selectedBike = bikes.find(b => b.name === riderInfo.vehicleName);
-  const isVehicleSelected = !!selectedBike;
 
   return (
     <>
@@ -594,7 +1006,7 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
 
                       <div className="flex justify-between font-bold text-lg border-t pt-2 mt-2"><span>Total Payable</span><span>₹{totalPayable.toFixed(2)}</span></div>
                     </div>
-                    <p className="text-sm text-gray-500 mt-2">A deposit of ₹{bike.deposit} will be collected at pickup.</p>
+                    <p className="text-sm text-gray-500 mt-2">A deposit of ₹{getDeposit(bike)} will be collected at pickup.</p>
 
                     {/* Payment Fee Notice */}
                     <div className="mt-4 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 p-4 rounded-xl">
@@ -696,6 +1108,94 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
                 </div>
               </div>
 
+              {/* ID Documents Upload Section */}
+              <div className="p-4 bg-gradient-to-r from-yellow-50 to-orange-50 border-l-4 border-yellow-500 rounded-lg mb-4 shadow-sm">
+                <div className="flex items-center gap-2 mb-2">
+                  <svg className="w-5 h-5 text-yellow-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                  </svg>
+                  <h4 className="font-semibold text-yellow-900">Secure Document Verification</h4>
+                </div>
+                <p className="text-sm text-yellow-800">Upload your Aadhaar and PAN — we'll read them on your device and fill in your details. Please check them before continuing. When you book, the documents are encrypted on the server before storage and can be opened only by authorized staff.</p>
+              </div>
+
+              {/* Upload first — we read the card and fill the details below */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <DocumentUpload
+                  label="Aadhaar — Front"
+                  hint="Side with photo, name & number"
+                  idPrefix="aadhaar"
+                  file={aadhaarFile}
+                  ocr={ocrState.Aadhaar}
+                  error={errors.aadhaarDocument}
+                  onFile={f => handleDocumentFile('Aadhaar', f)}
+                />
+                <DocumentUpload
+                  label="Aadhaar — Back"
+                  hint="Side with your address"
+                  required={!(aadhaarFile && aadhaarFile.type === 'application/pdf')}
+                  idPrefix="aadhaar-back"
+                  file={aadhaarBackFile}
+                  ocr={ocrState.AadhaarBack}
+                  error={errors.aadhaarBackDocument}
+                  onFile={f => handleDocumentFile('AadhaarBack', f)}
+                />
+                <DocumentUpload
+                  label="PAN Card"
+                  hint="Front side with name & PAN"
+                  idPrefix="pancard"
+                  file={panCardFile}
+                  ocr={ocrState.PAN}
+                  error={errors.panCardDocument}
+                  onFile={f => handleDocumentFile('PAN', f)}
+                />
+              </div>
+              {aadhaarFile?.type === 'application/pdf' && (
+                <p className="text-xs text-gray-500 -mt-2">e-Aadhaar PDF already includes both sides — the back is optional.</p>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {/* Aadhaar Section */}
+                <div className="space-y-4">
+                  <div>
+                    <label htmlFor="aadhaarNumber" className="block text-sm font-medium text-gray-700 mb-1">Aadhaar Number *</label>
+                    <input
+                      type="text"
+                      id="aadhaarNumber"
+                      value={riderInfo.aadhaarNumber || ''}
+                      onChange={e => {
+                        const val = e.target.value.replace(/\D/g, '').slice(0, 12);
+                        handleRiderInfoChange('aadhaarNumber', val);
+                      }}
+                      placeholder="12-digit Aadhaar Number"
+                      className={inputClasses(!!errors.aadhaarNumber)}
+                    />
+                    {errors.aadhaarNumber && <p className="text-red-500 text-xs mt-1">{errors.aadhaarNumber}</p>}
+                  </div>
+
+                </div>
+
+                {/* PAN Section */}
+                <div className="space-y-4">
+                  <div>
+                    <label htmlFor="panNumber" className="block text-sm font-medium text-gray-700 mb-1">PAN Number *</label>
+                    <input
+                      type="text"
+                      id="panNumber"
+                      value={riderInfo.panNumber || ''}
+                      onChange={e => {
+                        const val = e.target.value.toUpperCase().slice(0, 10);
+                        handleRiderInfoChange('panNumber', val);
+                      }}
+                      placeholder="ABCDE1234F"
+                      className={inputClasses(!!errors.panNumber)}
+                    />
+                    {errors.panNumber && <p className="text-red-500 text-xs mt-1">{errors.panNumber}</p>}
+                  </div>
+
+                </div>
+              </div>
+
               {/* Personal Information Section */}
               <div className="space-y-4 mb-8">
                 <div className="flex items-center gap-2 border-b-2 border-primary pb-2 mb-4">
@@ -786,6 +1286,20 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
                       <option value="Rent Agreement">Rent Agreement</option>
                       <option value="Water Bill">Water Bill</option>
                     </select>
+                    {riderInfo.localAddressProof && (
+                      <div className="mt-3">
+                        <DocumentUpload
+                          label={`Upload ${riderInfo.localAddressProof}`}
+                          hint="Page showing your Bangalore address"
+                          required={false}
+                          idPrefix="local-proof"
+                          file={localProofFile}
+                          ocr={ocrState.LocalProof}
+                          error={errors.localAddressProofDocument}
+                          onFile={f => handleDocumentFile('LocalProof', f)}
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -817,174 +1331,6 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
                   </div>
                 </div>
               </div>
-
-              {/* ID Documents Upload Section */}
-              <div className="p-4 bg-gradient-to-r from-yellow-50 to-orange-50 border-l-4 border-yellow-500 rounded-lg mb-4 shadow-sm">
-                <div className="flex items-center gap-2 mb-2">
-                  <svg className="w-5 h-5 text-yellow-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-                  </svg>
-                  <h4 className="font-semibold text-yellow-900">Secure Document Verification</h4>
-                </div>
-                <p className="text-sm text-yellow-800">Please provide document numbers and upload images for identity verification.</p>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {/* Aadhaar Section */}
-                <div className="space-y-4">
-                  <div>
-                    <label htmlFor="aadhaarNumber" className="block text-sm font-medium text-gray-700 mb-1">Aadhaar Number *</label>
-                    <input
-                      type="text"
-                      id="aadhaarNumber"
-                      value={riderInfo.aadhaarNumber || ''}
-                      onChange={e => {
-                        const val = e.target.value.replace(/\D/g, '').slice(0, 12);
-                        handleRiderInfoChange('aadhaarNumber', val);
-                      }}
-                      placeholder="12-digit Aadhaar Number"
-                      className={inputClasses(!!errors.aadhaarNumber)}
-                    />
-                    {errors.aadhaarNumber && <p className="text-red-500 text-xs mt-1">{errors.aadhaarNumber}</p>}
-                  </div>
-
-                  <div>
-                    <label htmlFor="aadhaar" className="block text-sm font-medium text-gray-700 mb-2">Upload Aadhaar Card *</label>
-                    <div className={`relative flex justify-center px-4 py-6 border-2 ${errors.aadhaarDocument ? 'border-red-500' : 'border-gray-300'} border-dashed rounded-xl hover:border-primary transition-all duration-300 bg-gradient-to-br from-white to-gray-50`}>
-                      <div className="space-y-2 text-center w-full">
-                        <svg className="mx-auto h-12 w-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
-                        </svg>
-                        <div className="flex flex-col items-center gap-2">
-                          <label htmlFor="aadhaar-upload" className="relative cursor-pointer bg-white px-4 py-2 rounded-lg font-medium text-primary hover:text-white hover:bg-primary border border-primary transition-all duration-300 shadow-sm hover:shadow-md flex items-center gap-2">
-                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                            </svg>
-                            <span>{aadhaarFile ? aadhaarFile.name : 'Choose File'}</span>
-                            <input
-                              id="aadhaar-upload"
-                              name="aadhaar-upload"
-                              type="file"
-                              accept=".pdf,.jpg,.jpeg,.png"
-                              className="sr-only"
-                              onChange={e => {
-                                const file = e.target.files ? e.target.files[0] : null;
-                                setAadhaarFile(file);
-                                if (file) {
-                                  handleRiderInfoChange('aadhaarDocument', file.name);
-                                }
-                              }}
-                            />
-                          </label>
-                          <span className="text-xs text-gray-400">or</span>
-                          <label htmlFor="aadhaar-camera" className="relative cursor-pointer bg-white px-4 py-2 rounded-lg font-medium text-primary hover:text-white hover:bg-primary border border-primary transition-all duration-300 shadow-sm hover:shadow-md flex items-center gap-2">
-                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
-                            </svg>
-                            <span>Capture Photo</span>
-                            <input
-                              id="aadhaar-camera"
-                              name="aadhaar-camera"
-                              type="file"
-                              accept="image/*"
-                              capture="environment"
-                              className="sr-only"
-                              onChange={e => {
-                                const file = e.target.files ? e.target.files[0] : null;
-                                setAadhaarFile(file);
-                                if (file) {
-                                  handleRiderInfoChange('aadhaarDocument', file.name);
-                                }
-                              }}
-                            />
-                          </label>
-                        </div>
-                        <p className="text-xs text-gray-500 mt-2">PDF, JPG, PNG (max 10MB)</p>
-                      </div>
-                    </div>
-                    {errors.aadhaarDocument && <p className="text-red-500 text-xs mt-1 flex items-center gap-1"><span>⚠️</span>{errors.aadhaarDocument}</p>}
-                  </div>
-                </div>
-
-                {/* PAN Section */}
-                <div className="space-y-4">
-                  <div>
-                    <label htmlFor="panNumber" className="block text-sm font-medium text-gray-700 mb-1">PAN Number *</label>
-                    <input
-                      type="text"
-                      id="panNumber"
-                      value={riderInfo.panNumber || ''}
-                      onChange={e => {
-                        const val = e.target.value.toUpperCase().slice(0, 10);
-                        handleRiderInfoChange('panNumber', val);
-                      }}
-                      placeholder="ABCDE1234F"
-                      className={inputClasses(!!errors.panNumber)}
-                    />
-                    {errors.panNumber && <p className="text-red-500 text-xs mt-1">{errors.panNumber}</p>}
-                  </div>
-
-                  <div>
-                    <label htmlFor="pancard" className="block text-sm font-medium text-gray-700 mb-2">Upload PAN Card *</label>
-                    <div className={`relative flex justify-center px-4 py-6 border-2 ${errors.panCardDocument ? 'border-red-500' : 'border-gray-300'} border-dashed rounded-xl hover:border-primary transition-all duration-300 bg-gradient-to-br from-white to-gray-50`}>
-                      <div className="space-y-2 text-center w-full">
-                        <svg className="mx-auto h-12 w-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
-                        </svg>
-                        <div className="flex flex-col items-center gap-2">
-                          <label htmlFor="pancard-upload" className="relative cursor-pointer bg-white px-4 py-2 rounded-lg font-medium text-primary hover:text-white hover:bg-primary border border-primary transition-all duration-300 shadow-sm hover:shadow-md flex items-center gap-2">
-                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                            </svg>
-                            <span>{panCardFile ? panCardFile.name : 'Choose File'}</span>
-                            <input
-                              id="pancard-upload"
-                              name="pancard-upload"
-                              type="file"
-                              accept=".pdf,.jpg,.jpeg,.png"
-                              className="sr-only"
-                              onChange={e => {
-                                const file = e.target.files ? e.target.files[0] : null;
-                                setPanCardFile(file);
-                                if (file) {
-                                  handleRiderInfoChange('panCardDocument', file.name);
-                                }
-                              }}
-                            />
-                          </label>
-                          <span className="text-xs text-gray-400">or</span>
-                          <label htmlFor="pancard-camera" className="relative cursor-pointer bg-white px-4 py-2 rounded-lg font-medium text-primary hover:text-white hover:bg-primary border border-primary transition-all duration-300 shadow-sm hover:shadow-md flex items-center gap-2">
-                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
-                            </svg>
-                            <span>Capture Photo</span>
-                            <input
-                              id="pancard-camera"
-                              name="pancard-camera"
-                              type="file"
-                              accept="image/*"
-                              capture="environment"
-                              className="sr-only"
-                              onChange={e => {
-                                const file = e.target.files ? e.target.files[0] : null;
-                                setPanCardFile(file);
-                                if (file) {
-                                  handleRiderInfoChange('panCardDocument', file.name);
-                                }
-                              }}
-                            />
-                          </label>
-                        </div>
-                        <p className="text-xs text-gray-500 mt-2">PDF, JPG, PNG (max 10MB)</p>
-                      </div>
-                    </div>
-                    {errors.panCardDocument && <p className="text-red-500 text-xs mt-1 flex items-center gap-1"><span>⚠️</span>{errors.panCardDocument}</p>}
-                  </div>
-                </div>
-              </div>
-
 
               <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
                 <input
@@ -1066,55 +1412,23 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label htmlFor="vehicleName" className="block text-sm font-medium text-gray-700">Vehicle Name</label>
-                    <select
+                    <input
                       id="vehicleName"
-                      value={riderInfo.vehicleName || ''}
-                      onChange={e => {
-                        const newName = e.target.value;
-                        handleRiderInfoChange('vehicleName', newName);
-                        const bike = bikes.find(b => b.name === newName);
-                        if (bike) {
-                          // Map vehicle type correctly - keep actual type from bike data
-                          handleRiderInfoChange('vehicleType', bike.type);
-
-                          // Extract color from vehicle name if present
-                          // Format: "Vehicle Name (Color)"
-                          const colorMatch = bike.name.match(/\(([^)]+)\)$/);
-                          if (colorMatch) {
-                            const color = colorMatch[1];
-                            handleRiderInfoChange('vehicleColor', color);
-                          } else {
-                            // If no color in name, clear the color field
-                            handleRiderInfoChange('vehicleColor', '');
-                          }
-                        } else {
-                          handleRiderInfoChange('vehicleType', '');
-                          handleRiderInfoChange('vehicleColor', '');
-                        }
-                      }}
-                      className={inputClasses(false)}
-                    >
-                      <option value="">Select a vehicle</option>
-                      {bikes.map(bike => (
-                        <option key={bike.id} value={bike.name}>{bike.name}</option>
-                      ))}
-                    </select>
+                      type="text"
+                      value={bike.name}
+                      readOnly
+                      className="mt-1 block w-full p-3 bg-gray-50 border border-input rounded-lg text-gray-800"
+                    />
                   </div>
                   <div>
                     <label htmlFor="vehicleType" className="block text-sm font-medium text-gray-700">Type</label>
-                    <select
+                    <input
                       id="vehicleType"
-                      value={riderInfo.vehicleType || ''}
-                      onChange={e => handleRiderInfoChange('vehicleType', e.target.value)}
-                      className={inputClasses(false)}
-                      disabled={isVehicleSelected}
-                    >
-                      <option value="">Select type</option>
-                      <option value="Electric">Electric</option>
-                      <option value="Scooter">Scooter</option>
-                      <option value="Gear">Fuel</option>
-                      <option value="Superbike">Superbike</option>
-                    </select>
+                      type="text"
+                      value={bike.type}
+                      readOnly
+                      className="mt-1 block w-full p-3 bg-gray-50 border border-input rounded-lg text-gray-800"
+                    />
                   </div>
                 </div>
 
@@ -1124,10 +1438,9 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
                     <input
                       type="text"
                       id="vehicleCategory"
-                      value={riderInfo.vehicleCategory || ''}
-                      onChange={e => handleRiderInfoChange('vehicleCategory', e.target.value)}
-                      className={inputClasses(false)}
-                      placeholder="e.g., Standard, Premium"
+                      value={getVehicleCategory(bike)}
+                      readOnly
+                      className="mt-1 block w-full p-3 bg-gray-50 border border-input rounded-lg text-gray-800"
                     />
                   </div>
                   <div>
@@ -1135,27 +1448,23 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
                     <input
                       type="text"
                       id="vehicleColor"
-                      value={riderInfo.vehicleColor || ''}
-                      onChange={e => handleRiderInfoChange('vehicleColor', e.target.value)}
-                      className={inputClasses(false)}
-                      disabled={riderInfo.vehicleType === 'Electric'}
-                      placeholder={riderInfo.vehicleType === 'Electric' ? 'Auto-filled from vehicle' : 'Enter color'}
+                      value={getVehicleColor(bike) || 'Confirmed at pickup'}
+                      readOnly
+                      className="mt-1 block w-full p-3 bg-gray-50 border border-input rounded-lg text-gray-800"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label htmlFor="vehicleIdNumber" className="block text-sm font-medium text-gray-700">Vehicle ID Number *</label>
+                  <label htmlFor="vehicleModelId" className="block text-sm font-medium text-gray-700">Vehicle Model ID</label>
                   <input
                     type="text"
-                    id="vehicleIdNumber"
-                    value={riderInfo.vehicleIdNumber || ''}
-                    onChange={e => handleRiderInfoChange('vehicleIdNumber', e.target.value)}
-                    className={inputClasses(!!errors.vehicleIdNumber)}
-                    placeholder="e.g., P5L2162560 / RR0 (WITH CHARGER RR-0)"
+                    id="vehicleModelId"
+                    value={String(bike.id)}
+                    readOnly
+                    className="mt-1 block w-full p-3 bg-gray-50 border border-input rounded-lg text-gray-800"
                   />
-                  {errors.vehicleIdNumber && <p className="text-red-500 text-xs mt-1">{errors.vehicleIdNumber}</p>}
-                  <p className="text-xs text-gray-500 mt-1">Vehicle registration or ID number</p>
+                  <p className="text-xs text-gray-500 mt-1">The registration number of your specific vehicle will be confirmed at pickup.</p>
                 </div>
               </div>
 
@@ -1401,10 +1710,12 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
         )
       }
       {isScannerOpen && (
-        <DocumentScanner
-          onDataExtracted={handleScannerData}
-          onClose={() => setIsScannerOpen(false)}
-        />
+        <React.Suspense fallback={<div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 text-white">Loading scanner…</div>}>
+          <DocumentScanner
+            onDataExtracted={handleScannerData}
+            onClose={() => setIsScannerOpen(false)}
+          />
+        </React.Suspense>
       )}
     </>
   );
