@@ -17,6 +17,14 @@ import { getDeposit } from './src/utils/pricing';
 import { initialSiteContent, jobOpenings, initialAdminUsers, offersData, bikes as constantsBikes, pickupLocations as constantsLocations } from './constants';
 import api from './src/api';
 import { type View, getViewFromPath, VIEW_TO_PATH, VIEW_TITLES } from './src/routes';
+import {
+  readGuestRiderProfile,
+  saveGuestBookingRecord,
+  saveGuestRiderProfile,
+  upsertUserRiderProfile,
+  claimGuestBookings,
+  isCustomerGoogleUser,
+} from './src/utils/savedRiderProfile';
 
 // --- Lazy-loaded Page Components ---
 const SearchResultsPage = lazy(() => import('./components/SearchResultsPage'));
@@ -43,6 +51,43 @@ const CareersPage = lazy(() => import('./components/CareersPage'));
 const FleetPage = lazy(() => import('./components/FleetPage'));
 const PortalAccessPage = lazy(() => import('./components/PortalAccessPage'));
 
+// Older Zelio rows stored the top speed in the cc field; show "Unlimited km" instead.
+const sanitizeBikes = (list: Bike[]): Bike[] => list.map((bike: any) => {
+  if (bike.specs?.cc && (bike.specs.cc.includes('Top Speed') || bike.specs.cc.includes('50 km'))) {
+    return { ...bike, specs: { ...bike.specs, cc: 'Unlimited km' } };
+  }
+  return bike;
+});
+
+const STORAGE_TTL_MS = 24 * 60 * 60 * 1000;
+
+const readSessionState = <T,>(key: string): T | null => {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && 'savedAt' in parsed && 'value' in parsed) {
+      if (Date.now() - Number(parsed.savedAt) > STORAGE_TTL_MS) {
+        localStorage.removeItem(key);
+        return null;
+      }
+      return parsed.value as T;
+    }
+    return parsed as T;
+  } catch {
+    return null;
+  }
+};
+
+const writeSessionState = (key: string, value: unknown) => {
+  try {
+    if (value == null) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify({ savedAt: Date.now(), value }));
+  } catch {
+    // ignore storage quota / privacy mode errors
+  }
+};
+
 const App: React.FC = () => {
   const [view, setView] = useState<View>(() => {
     if (typeof window !== 'undefined') {
@@ -51,10 +96,15 @@ const App: React.FC = () => {
     return 'home';
   });
   const [selectedCity, setSelectedCity] = useState('Bangalore');
-  const [searchParams, setSearchParams] = useState<SearchParams | null>(null);
-  const [selectedBike, setSelectedBike] = useState<Bike | null>(null);
-  const [bookingDetails, setBookingDetails] = useState<Omit<BookingDetails, 'user' | 'bookingId' | 'transactionId'> | null>(null);
-  const [confirmedBooking, setConfirmedBooking] = useState<BookingDetails | null>(null);
+  const [searchParams, setSearchParams] = useState<SearchParams | null>(() => readSessionState<SearchParams>('rr_searchParams'));
+  const [selectedBike, setSelectedBike] = useState<Bike | null>(() => readSessionState<Bike>('rr_selectedBike'));
+  const [bookingDetails, setBookingDetails] = useState<Omit<BookingDetails, 'user' | 'bookingId' | 'transactionId'> | null>(() => readSessionState('rr_bookingDetails'));
+  const [confirmedBooking, setConfirmedBooking] = useState<BookingDetails | null>(() => readSessionState<BookingDetails>('rr_confirmedBooking'));
+  useEffect(() => { writeSessionState('rr_searchParams', searchParams); }, [searchParams]);
+  useEffect(() => { writeSessionState('rr_selectedBike', selectedBike); }, [selectedBike]);
+  useEffect(() => { writeSessionState('rr_bookingDetails', bookingDetails); }, [bookingDetails]);
+  useEffect(() => { writeSessionState('rr_confirmedBooking', confirmedBooking); }, [confirmedBooking]);
+
   const [isSearchFormVisible, setIsSearchFormVisible] = useState(false);
   const [isWelcomeModalOpen, setIsWelcomeModalOpen] = useState(false);
 
@@ -85,6 +135,16 @@ const App: React.FC = () => {
   // Coupon State (simulates per-session user usage)
   const [usedCoupons, setUsedCoupons] = useState<string[]>([]);
 
+  // Reload bikes (availability changes when anyone books or returns a bike).
+  const refreshBikes = useCallback(async () => {
+    try {
+      const updated = await api.bike.getAll();
+      if (updated && updated.length > 0) setBikes(sanitizeBikes(updated));
+    } catch (err) {
+      console.error('Failed to sync bikes', err);
+    }
+  }, []);
+
   // Fetch Public Data on Mount
   useEffect(() => {
     const fetchPublicData = async () => {
@@ -104,16 +164,7 @@ const App: React.FC = () => {
         ]);
 
         if (fetchedBikes && fetchedBikes.length > 0) {
-          const sanitizedBikes = fetchedBikes.map((bike: any) => {
-            if (bike.specs?.cc && (bike.specs.cc.includes('Top Speed') || bike.specs.cc.includes('50 km'))) {
-              return {
-                ...bike,
-                specs: { ...bike.specs, cc: 'Unlimited km' }
-              };
-            }
-            return bike;
-          });
-          setBikes(sanitizedBikes);
+          setBikes(sanitizeBikes(fetchedBikes));
         }
         if (fetchedLocations && fetchedLocations.length > 0) {
           setLocations(fetchedLocations);
@@ -148,22 +199,23 @@ const App: React.FC = () => {
           console.error('Failed to sync pickup locations', err);
         }
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'bikes' }, async () => {
-        try {
-          const updatedBikes = await api.bike.getAll();
-          if (updatedBikes && updatedBikes.length > 0) {
-            setBikes(updatedBikes);
-          }
-        } catch (err) {
-          console.error('Failed to sync bikes', err);
-        }
-      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'bikes' }, () => { refreshBikes(); })
       .subscribe();
+
+    // Backup for when Realtime is disconnected: re-check every minute and
+    // whenever the visitor comes back to the tab, so "Booked" shows for everyone.
+    const bikeTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') refreshBikes();
+    }, 60_000);
+    const onVisible = () => { if (document.visibilityState === 'visible') refreshBikes(); };
+    document.addEventListener('visibilitychange', onVisible);
 
     return () => {
       supabase.removeChannel(locationsChannel);
+      clearInterval(bikeTimer);
+      document.removeEventListener('visibilitychange', onVisible);
     };
-  }, []);
+  }, [refreshBikes]);
 
   // Fetch Admin Data on Login
   useEffect(() => {
@@ -336,7 +388,29 @@ const App: React.FC = () => {
     navigateTo('booking');
   };
 
+  // Sync saved guest rider profile & guest bookings to Google/Supabase account upon customer Google sign-in
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && isCustomerGoogleUser(session?.user)) {
+        const userId = session!.user!.id;
+        const saved = readGuestRiderProfile();
+        if (saved) {
+          upsertUserRiderProfile(userId, saved);
+        }
+        // Server links bookings made with this Google email, or saved on this device (ID + phone).
+        claimGuestBookings(saved?.contactNumber);
+      }
+    });
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, []);
+
   const handlePaymentSuccess = (confirmedDetails: BookingDetails) => {
+    saveGuestBookingRecord(confirmedDetails);
+    if (confirmedDetails.user) {
+      saveGuestRiderProfile(confirmedDetails.user);
+    }
     setConfirmedBooking(confirmedDetails);
     if (confirmedDetails.couponCode && !usedCoupons.includes(confirmedDetails.couponCode)) {
       setUsedCoupons(prev => [...prev, confirmedDetails.couponCode!]);
@@ -410,10 +484,10 @@ const App: React.FC = () => {
       case 'press': return <PressPage contactEmail={siteContent.contact.email} contactPhone={siteContent.contact.phone} />;
       case 'careers': return <CareersPage jobOpenings={jobOpenings} onApplicationSubmit={handleApplicationSubmit} />;
       case 'fleet': return <FleetPage bikes={bikes} onSelectBike={handleSelectBike} />;
-      case 'confirmation': return confirmedBooking ? <ConfirmationPage bookingDetails={confirmedBooking} onBookAnother={handleGoHome} onReviewSubmit={handleReviewSubmit} contactEmail={siteContent.contact.email} contactPhone={siteContent.contact.phone} /> : null;
-      case 'booking': return bookingDetails ? <BookingPage bookingDetails={bookingDetails} onConfirmBooking={handlePaymentSuccess} onBack={() => setView('bikeDetail')} offers={offers} usedCoupons={usedCoupons} /> : null;
-      case 'bikeDetail': return selectedBike ? <BikeDetailPage bike={selectedBike} allBikes={bikes} searchParams={searchParams} pickupLocations={locations} onBack={handleBackToSearch} onBookNow={handleBookNow} onSelectBike={handleSelectBike} /> : null;
-      case 'searchResults': return searchParams ? <SearchResultsPage searchParams={searchParams} bikes={bikes} onSelectBike={handleSelectBike} /> : null;
+      case 'confirmation': return confirmedBooking ? <ConfirmationPage bookingDetails={confirmedBooking} onBookAnother={handleGoHome} onReviewSubmit={handleReviewSubmit} contactEmail={siteContent.contact.email} contactPhone={siteContent.contact.phone} /> : <FleetPage bikes={bikes} onSelectBike={handleSelectBike} />;
+      case 'booking': return bookingDetails ? <BookingPage bookingDetails={bookingDetails} onConfirmBooking={handlePaymentSuccess} onBack={() => setView('bikeDetail')} onBikeUnavailable={() => { refreshBikes(); setView('bikeDetail'); }} offers={offers} usedCoupons={usedCoupons} /> : <FleetPage bikes={bikes} onSelectBike={handleSelectBike} />;
+      case 'bikeDetail': return selectedBike ? <BikeDetailPage bike={bikes.find(b => b.id === selectedBike.id) ?? selectedBike} allBikes={bikes} searchParams={searchParams} pickupLocations={locations} onBack={handleBackToSearch} onBookNow={handleBookNow} onSelectBike={handleSelectBike} /> : <FleetPage bikes={bikes} onSelectBike={handleSelectBike} />;
+      case 'searchResults': return <SearchResultsPage searchParams={searchParams || { pickupLocation: locations.find(l => l.status === 'Live' || l.status === 'active')?.name || 'Babusapalya', pickupDate: new Date().toISOString().split('T')[0], pickupTime: '09:00', dropDate: new Date(Date.now() + 86400000).toISOString().split('T')[0], dropTime: '09:00', city: selectedCity }} bikes={bikes} onSelectBike={handleSelectBike} />;
       case 'home':
       default:
         return (
@@ -424,6 +498,7 @@ const App: React.FC = () => {
               isSearchFormVisible={isSearchFormVisible}
               onCloseSearchForm={() => setIsSearchFormVisible(false)}
               pickupLocations={locations}
+              bikes={bikes}
               heroTitleTemplate={siteContent.home.heroTitleTemplate}
               heroSubtitle={siteContent.home.heroSubtitle}
             />

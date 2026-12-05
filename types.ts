@@ -4,8 +4,55 @@ export type LocationStatus = 'active' | 'busy' | 'unavailable' | 'Live' | 'Upcom
 export type PickupLocationStatus = 'Live' | 'Upcoming' | 'Under Construction' | LocationStatus;
 
 export interface PickupLocation {
+  id?: number;
   name: string;
   status: PickupLocationStatus;
+}
+
+/** Units of a model and how many are free for a customer's hub and time window. */
+export interface BikeSlot {
+  units: number;
+  available: number;
+}
+
+/** Admin view: one model at one hub right now. */
+export interface HubAvailability {
+  bikeId: number;
+  locationId: number;
+  units: number;
+  onRent: number;
+  inRepair: number;
+  free: number;
+}
+
+/** Units of a model at a hub taken out of service. */
+export interface BikeRepair {
+  id: string;
+  bike_id: number;
+  location_id: number;
+  units: number;
+  reason: string;
+  notes: string | null;
+  expected_back: string | null;
+  status: 'in_repair' | 'fixed';
+  opened_at: string;
+  opened_by: string | null;
+  closed_at: string | null;
+  closed_by: string | null;
+  close_note: string | null;
+}
+
+/** One line of the fleet history. */
+export interface FleetEvent {
+  id: number;
+  at: string;
+  event: string;
+  bike_id: number | null;
+  location_id: number | null;
+  booking_ref: string | null;
+  quantity: number | null;
+  actor: string;
+  details: Record<string, any>;
 }
 
 export interface Bike {

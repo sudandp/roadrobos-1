@@ -16,6 +16,9 @@ import {
     TagGlyph, RefreshGlyph, PlusGlyph, ArrowRightGlyph, CheckGlyph, BellGlyph,
 } from './admin/ui';
 import { useNewBookingAlerts } from './admin/useNewBookingAlerts';
+import { useHubFleet, HubStockModal, HubAvailabilityPanel } from './admin/HubFleet';
+import FleetHistoryPanel from './admin/FleetHistory';
+import { useBikeAvailability } from '../src/hooks/useBikeAvailability';
 import { isPaidStatus, normaliseBooking, bookingWindow, type AdminBooking } from './admin/bookingUtils';
 
 interface AdminDashboardProps {
@@ -45,7 +48,7 @@ interface AdminDashboardProps {
     setBikeUnits: React.Dispatch<React.SetStateAction<BikeUnit[]>>;
 }
 
-type AdminPanel = 'dashboard' | 'bookings' | 'fleet' | 'locations' | 'offers' | 'enquiries' | 'reviews' | 'transactions' | 'content' | 'users' | 'settings' | 'employees' | 'applications' | 'reports' | 'settlements';
+type AdminPanel = 'dashboard' | 'bookings' | 'fleet' | 'locations' | 'offers' | 'enquiries' | 'reviews' | 'transactions' | 'content' | 'users' | 'settings' | 'employees' | 'applications' | 'reports' | 'settlements' | 'history';
 
 /* ---------------------------------------------------------------- Nav glyphs */
 
@@ -56,6 +59,7 @@ const NAV_ICONS: Record<AdminPanel, React.ReactNode> = {
     dashboard: navGlyph('M4 5a1 1 0 011-1h4a1 1 0 011 1v5a1 1 0 01-1 1H5a1 1 0 01-1-1V5zm10 0a1 1 0 011-1h4a1 1 0 011 1v2a1 1 0 01-1 1h-4a1 1 0 01-1-1V5zM4 15a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1v-4zm10-3a1 1 0 011-1h4a1 1 0 011 1v7a1 1 0 01-1 1h-4a1 1 0 01-1-1v-7z'),
     reports: navGlyph('M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z'),
     bookings: navGlyph('M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z'),
+    history: navGlyph('M12 8v4l3 3M3.05 11a9 9 0 11.5 4m-.5 5v-5h5'),
     fleet: navGlyph('M5.5 20a3.5 3.5 0 100-7 3.5 3.5 0 000 7zm13 0a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM15 6h-3l-2.5 5.5H5.5M12 16.5V11l4-5h3.5'),
     locations: navGlyph('M17.657 16.657L13.414 20.9a2 2 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0zM15 11a3 3 0 11-6 0 3 3 0 016 0z'),
     transactions: navGlyph('M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z'),
@@ -72,7 +76,7 @@ const NAV_ICONS: Record<AdminPanel, React.ReactNode> = {
 
 const NAV_GROUPS: { title: string; items: { id: AdminPanel; label: string }[] }[] = [
     { title: 'Overview', items: [{ id: 'dashboard', label: 'Dashboard' }, { id: 'reports', label: 'Analytics & Reports' }] },
-    { title: 'Fleet & Rentals', items: [{ id: 'bookings', label: 'Bookings' }, { id: 'fleet', label: 'Bike Fleet' }, { id: 'locations', label: 'Pickup Hubs' }] },
+    { title: 'Fleet & Rentals', items: [{ id: 'bookings', label: 'Bookings' }, { id: 'fleet', label: 'Bike Fleet' }, { id: 'history', label: 'Fleet History' }, { id: 'locations', label: 'Pickup Hubs' }] },
     { title: 'Finance', items: [{ id: 'transactions', label: 'Transactions' }, { id: 'settlements', label: 'Settlements' }] },
     { title: 'Customers', items: [{ id: 'enquiries', label: 'Enquiries' }, { id: 'reviews', label: 'Reviews' }, { id: 'offers', label: 'Promotions' }, { id: 'applications', label: 'Partner Applications' }] },
     { title: 'Administration', items: [{ id: 'users', label: 'Admin Users' }, { id: 'employees', label: 'Employees' }, { id: 'content', label: 'Website Content' }, { id: 'settings', label: 'Site Settings' }] },
@@ -184,13 +188,14 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
     const renderPanel = () => {
         switch (activePanel) {
             case 'bookings': return <BookingManagementPanel />;
-            case 'fleet': return <BikeManagementPanel fleet={bikes} setFleet={setBikes} bikeUnits={bikeUnits} />;
+            case 'fleet': return <BikeManagementPanel fleet={bikes} setFleet={setBikes} bikeUnits={bikeUnits} locations={locations} />;
             case 'locations': return <LocationManagementPanel locations={locations} setLocations={setLocations} bikeUnits={bikeUnits} />;
             case 'offers': return <OfferManagementPanel offers={offers} setOffers={setOffers} />;
             case 'enquiries': return <EnquiryManagementPanel enquiries={enquiries} setEnquiries={setEnquiries} />;
             case 'reviews': return <ReviewManagementPanel reviews={reviews} setReviews={setReviews} />;
             case 'transactions': return <TransactionManagementPanel transactions={transactions} setTransactions={setTransactions} />;
             case 'settlements': return <SettlementPanel />;
+            case 'history': return <FleetHistoryPanel bikes={bikes} locations={locations} />;
             case 'content': return <ContentManagementPanel siteContent={siteContent} setSiteContent={setSiteContent} />;
             case 'users': return <UserManagementPanel adminUsers={adminUsers} setAdminUsers={setAdminUsers} />;
             case 'settings': return <SiteSettingsPanel siteContent={siteContent} setSiteContent={setSiteContent} />;
@@ -891,8 +896,10 @@ const BikeFormModal: React.FC<{ bike: Bike | null; onSave: (bikeData: Bike) => v
 
 const availabilityTone = (a: string): Tone => a === 'Available' ? 'success' : a === 'Limited' ? 'warning' : 'info';
 
-const BikeManagementPanel: React.FC<{ fleet: Bike[]; setFleet: React.Dispatch<React.SetStateAction<Bike[]>>; bikeUnits: BikeUnit[] }> = ({ fleet, setFleet, bikeUnits }) => {
+const BikeManagementPanel: React.FC<{ fleet: Bike[]; setFleet: React.Dispatch<React.SetStateAction<Bike[]>>; bikeUnits: BikeUnit[]; locations: PickupLocation[] }> = ({ fleet, setFleet, locations }) => {
     const [isModalOpen, setIsModalOpen] = useState(false);
+    const [stockBike, setStockBike] = useState<Bike | null>(null);
+    const hub = useHubFleet();
     const [editingBike, setEditingBike] = useState<Bike | null>(null);
     const [query, setQuery] = useState('');
 
@@ -920,24 +927,36 @@ const BikeManagementPanel: React.FC<{ fleet: Bike[]; setFleet: React.Dispatch<Re
         setIsModalOpen(false);
     };
 
+    // Same server count customers see ("free right now, all hubs"), so admin and site always match.
+    // Models without hub units fall back to their single shared stock until staff add hub counts.
+    const slotsKey = useMemo(() => ({}), [fleet, hub.bookings, hub.repairs, hub.stock]); // new key only when bikes, bookings, repairs or units change
+    const slots = useBikeAvailability(null, slotsKey);
     const unitStats = (bikeId: number) => {
-        const units = bikeUnits.filter(u => Number(u.bike_id) === Number(bikeId));
-        return { total: units.length, ready: units.filter(u => u.status === 'Ready').length, rented: units.filter(u => u.status === 'Rented').length };
+        const perHub = hub.stock[bikeId] || {};
+        const hubs = Object.keys(perHub).filter(k => perHub[Number(k)] > 0).length;
+        const slot = slots?.[bikeId];
+        const total = slot?.units ?? 0;
+        const ready = slot?.available ?? 0;
+        const repair = hub.live.filter(r => r.bikeId === bikeId).reduce((a, r) => a + r.inRepair, 0);
+        return { total, ready, repair, rented: Math.max(0, total - ready - repair), hubs };
     };
+    // Models a customer can book right now (same rule as the site's bike cards).
+    const isRentable = (b: Bike) => ['Available', 'Limited'].includes(b.availability) && b.type === 'Electric';
+    const rentable = fleet.filter(isRentable);
+    const kpi = rentable.reduce((a, b) => { const s = unitStats(b.id); return { units: a.units + s.total, ready: a.ready + s.ready, rented: a.rented + s.rented, repair: a.repair + s.repair }; }, { units: 0, ready: 0, rented: 0, repair: 0 });
+    const liveModels = fleet.filter(b => b.availability !== 'Archived').length;
 
     const visible = fleet.filter(b => !query || `${b.name} ${b.type}`.toLowerCase().includes(query.toLowerCase()));
-    const totalReady = bikeUnits.filter(u => u.status === 'Ready').length;
-    const totalRented = bikeUnits.filter(u => u.status === 'Rented').length;
 
     return (
         <div>
             <PageHeader title="Bike fleet" description="Models customers can book, their pricing, and how many units are ready." actions={<Button icon={<PlusGlyph />} onClick={handleAdd}>Add model</Button>} />
 
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-                <StatCard label="Models" value={fleet.length} icon={<BikeGlyph />} />
-                <StatCard label="Registered units" value={bikeUnits.length} icon={<TagGlyph />} tone="neutral" />
-                <StatCard label="Ready to rent" value={totalReady} icon={<CheckGlyph />} tone="success" />
-                <StatCard label="On rent" value={totalRented} icon={<BoltGlyph />} tone="info" />
+                <StatCard label="Models" value={liveModels} hint={`${rentable.length} bookable now${fleet.length > liveModels ? ` · ${fleet.length - liveModels} archived` : ''}`} icon={<BikeGlyph />} />
+                <StatCard label="Bookable units" value={kpi.units} hint="Units of models customers can book" icon={<TagGlyph />} tone="neutral" />
+                <StatCard label="Ready to rent now" value={kpi.ready} hint={kpi.repair ? `Free right now · ${kpi.repair} in repair` : 'Free right now, all hubs'} icon={<CheckGlyph />} tone="success" />
+                <StatCard label="On rent now" value={kpi.rented} hint="Booked for the current time" icon={<BoltGlyph />} tone="info" />
             </div>
 
             <Panel>
@@ -961,8 +980,9 @@ const BikeManagementPanel: React.FC<{ fleet: Bike[]; setFleet: React.Dispatch<Re
                                                 <p className="font-semibold text-slate-900 truncate">{bike.name}</p>
                                                 <Badge tone={availabilityTone(bike.availability)}>{bike.availability}</Badge>
                                             </div>
-                                            <p className="text-xs text-slate-500 mt-0.5">{bike.type} · {formatINR(bike.price.day)}/day · {s.ready}/{s.total} ready</p>
+                                            <p className="text-xs text-slate-500 mt-0.5">{bike.type} · {formatINR(bike.price.day)}/day · {s.ready}/{s.total} free now</p>
                                             <div className="mt-2 flex gap-1">
+                                                <Button size="sm" variant="secondary" onClick={() => setStockBike(bike)}>Units per hub</Button>
                                                 <Button size="sm" variant="secondary" onClick={() => handleEdit(bike)}>Edit</Button>
                                                 <IconButton label="Delete model" tone="danger" onClick={() => handleDelete(bike.id)}><TrashIcon /></IconButton>
                                             </div>
@@ -982,7 +1002,7 @@ const BikeManagementPanel: React.FC<{ fleet: Bike[]; setFleet: React.Dispatch<Re
                                         <th className={`${table.th} text-right`}>Day rate</th>
                                         <th className={`${table.th} text-right`}>Hourly</th>
                                         <th className={`${table.th} text-right`}>Deposit</th>
-                                        <th className={table.th}>Units ready</th>
+                                        <th className={table.th}>Free now / units</th>
                                         <th className={table.th}>Status</th>
                                         <th className={`${table.th} text-right`}><span className="sr-only">Actions</span></th>
                                     </tr>
@@ -1011,12 +1031,17 @@ const BikeManagementPanel: React.FC<{ fleet: Bike[]; setFleet: React.Dispatch<Re
                                                 <td className={`${table.td} text-right tabular-nums`}>{formatINR(bike.price.hour)}</td>
                                                 <td className={`${table.td} text-right tabular-nums`}>{formatINR(bike.deposit)}</td>
                                                 <td className={table.td}>
-                                                    {s.total === 0 ? <span className="text-xs text-slate-400">No units</span> : (
-                                                        <div className="flex items-center gap-2.5 min-w-[120px]">
-                                                            <div className="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden"><div className="h-full bg-emerald-500 rounded-full" style={{ width: `${(s.ready / s.total) * 100}%` }} /></div>
-                                                            <span className="text-xs font-medium text-slate-600 tabular-nums">{s.ready}/{s.total}</span>
-                                                        </div>
-                                                    )}
+                                                    <button type="button" onClick={() => setStockBike(bike)} className="text-left group" title="Set units per pickup hub">
+                                                        {s.total === 0 && s.hubs === 0 ? <span className="text-xs font-medium text-brand group-hover:underline">+ Add units per hub</span> : (
+                                                            <div className="min-w-[140px]">
+                                                                <div className="flex items-center gap-2.5">
+                                                                    <div className="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden"><div className="h-full bg-emerald-500 rounded-full" style={{ width: `${(s.ready / s.total) * 100}%` }} /></div>
+                                                                    <span className="text-xs font-medium text-slate-600 tabular-nums">{s.ready}/{s.total}</span>
+                                                                </div>
+                                                                <p className="text-[11px] text-slate-400 mt-0.5 group-hover:text-brand">{s.hubs ? `${s.hubs} hub${s.hubs === 1 ? '' : 's'} · edit` : 'Shared stock · set per hub'}</p>
+                                                            </div>
+                                                        )}
+                                                    </button>
                                                 </td>
                                                 <td className={table.td}><Badge tone={availabilityTone(bike.availability)}>{bike.availability}</Badge></td>
                                                 <td className={`${table.td} text-right whitespace-nowrap`}>
@@ -1032,7 +1057,9 @@ const BikeManagementPanel: React.FC<{ fleet: Bike[]; setFleet: React.Dispatch<Re
                     </>
                 )}
             </Panel>
+            <HubAvailabilityPanel bikes={fleet} locations={locations} live={hub.live} bookings={hub.bookings} repairs={hub.repairs} error={hub.error} onChanged={hub.reload} />
             {isModalOpen && <BikeFormModal bike={editingBike} onSave={handleSave} onClose={() => setIsModalOpen(false)} />}
+            {stockBike && <HubStockModal bike={stockBike} locations={locations} current={hub.stock[stockBike.id] || {}} onClose={() => setStockBike(null)} onSaved={hub.reload} />}
         </div>
     );
 };

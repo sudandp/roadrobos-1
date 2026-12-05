@@ -46,7 +46,7 @@ export function receiptAmounts(b: BookingDetails) {
     const discount = q?.discount ?? 0;
     const weekendSurcharge = q?.weekendSurcharge ?? 0;
     const baseFare = q?.baseFare ?? Math.max(0, total - platformFee + discount - weekendSurcharge);
-    const paid = b.paymentMode === 'ONLINE' && b.paymentStatus === 'PAID';
+    const paid = b.paymentStatus === 'PAID'; // online, or cash already collected by staff
     return {
         baseFare, weekendSurcharge, discount, platformFee, total,
         offerCode: q?.offerCode ?? b.couponCode ?? null,

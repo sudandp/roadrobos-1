@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { CalendarIcon, XIcon, ChevronDownIcon, LocationMarkerIcon } from './icons/Icons';
-import { type SearchParams, type PickupLocation } from '../types';
+import { type SearchParams, type PickupLocation, type Bike } from '../types';
+import { useHubTotals } from '../src/hooks/useBikeAvailability';
 import Card from './Card';
 import DateTimePicker from './DateTimePicker';
 
@@ -13,6 +14,8 @@ interface HeroProps {
   isSearchFormVisible: boolean;
   onCloseSearchForm: () => void;
   pickupLocations: PickupLocation[];
+  /** Used to show how many bikes are free at each hub. */
+  bikes?: Bike[];
   heroTitleTemplate: string;
   heroSubtitle: string;
 }
@@ -40,6 +43,7 @@ const Hero: React.FC<HeroProps> = ({
   isSearchFormVisible, 
   onCloseSearchForm, 
   pickupLocations, 
+  bikes = [],
   heroTitleTemplate, 
   heroSubtitle 
 }) => {
@@ -50,6 +54,8 @@ const Hero: React.FC<HeroProps> = ({
   const [activePicker, setActivePicker] = useState<'pickup' | 'dropoff' | null>(null);
 
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const liveHubNames = pickupLocations.filter(p => p.status === 'Live' || p.status === 'active').map(p => p.name);
+  const hubTotals = useHubTotals(liveHubNames, bikes, isDropdownOpen);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   const heroTitle = heroTitleTemplate.replace(/\[city\]/g, city);
@@ -211,10 +217,16 @@ const Hero: React.FC<HeroProps> = ({
                               >
                                 <span>{point.name}</span>
                                 {(point.status === 'Live' || point.status === 'active') && (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-50 text-emerald-600 text-[10px] font-bold rounded-full border border-emerald-200/60">
-                                    <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse"></span>
-                                    Live
-                                  </span>
+                                  hubTotals[point.name] === 0 ? (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-rose-50 text-rose-600 text-[10px] font-bold rounded-full border border-rose-200/60">
+                                      Fully booked
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-50 text-emerald-600 text-[10px] font-bold rounded-full border border-emerald-200/60">
+                                      <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse"></span>
+                                      {hubTotals[point.name] === undefined ? 'Live' : `${hubTotals[point.name]} available`}
+                                    </span>
+                                  )
                                 )}
                                 {(point.status === 'Upcoming' || point.status === 'busy') && (
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-amber-50 text-amber-600 text-[10px] font-bold rounded-full border border-amber-200/60">

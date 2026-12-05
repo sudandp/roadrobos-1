@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { MenuIcon, XIcon, ChevronDownIcon, LocationMarkerIcon, LogoutIcon, SearchIcon, ShieldCheckIcon } from './icons/Icons';
 import { cities } from '../constants';
 import { type City } from '../types';
+import CustomerProfileMenu from './CustomerProfileMenu';
 
 interface HeaderProps {
     selectedCity: string;
@@ -355,11 +356,14 @@ const Header: React.FC<HeaderProps> = ({
                                             <span>Rent Now</span>
                                             <span>→</span>
                                         </button>
+
+                                        <CustomerProfileMenu isTransparent={isTransparent} onGoToFleet={onGoToFleet} />
                                     </div>
                                 )}
 
-                                {/* Mobile Menu Button */}
-                                <div className="lg:hidden">
+                                {/* Mobile Profile + Menu Button */}
+                                <div className="lg:hidden flex items-center gap-2">
+                                    {!isAdminLoggedIn && <CustomerProfileMenu isTransparent={isTransparent} onGoToFleet={onGoToFleet} />}
                                     <button 
                                         onClick={() => setIsMenuOpen(true)} 
                                         aria-label="Open menu"

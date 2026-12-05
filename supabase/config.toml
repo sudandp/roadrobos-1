@@ -399,3 +399,10 @@ verify_jwt = false
 # Internal: called by the booking functions with the service role key (checked in code).
 [functions.notify-booking]
 verify_jwt = false
+
+# Matches the live deployment (called from the public booking page).
+[functions.create-booking]
+verify_jwt = false
+
+[functions.email-verify]
+verify_jwt = false

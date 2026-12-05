@@ -4,6 +4,7 @@ import BikeCard from './BikeCard';
 import Filters from './Filters';
 import { FilterIcon, XIcon } from './icons/Icons';
 import { groupBikesByName } from '../src/utils/bikeUtils';
+import { useBikeAvailability, slotForGroup } from '../src/hooks/useBikeAvailability';
 
 interface SearchResultsPageProps {
     searchParams: SearchParams;
@@ -17,6 +18,7 @@ const SearchResultsPage: React.FC<SearchResultsPageProps> = ({ searchParams, bik
         priceRange: [0, 10000],
     });
     const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+    const slots = useBikeAvailability(searchParams, bikes);
 
     const filteredBikes = useMemo(() => {
         const groupedBikes = groupBikesByName(bikes);
@@ -79,7 +81,7 @@ const SearchResultsPage: React.FC<SearchResultsPageProps> = ({ searchParams, bik
                             <>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
                                     {filteredBikes.map(bike => (
-                                        <BikeCard key={bike.id} bike={bike} onSelectBike={onSelectBike} />
+                                        <BikeCard key={bike.id} bike={bike} onSelectBike={onSelectBike} slot={slotForGroup(bike, bikes, slots)} />
                                     ))}
                                 </div>
                                 {/* Pagination/Load More */}

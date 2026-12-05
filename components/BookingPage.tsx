@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { type Bike, type SearchParams, type BookingDetails, type Offer, type RiderInformation, COMPANY_INFO } from '../types';
 import { ArrowRightIcon, CheckCircleIcon, CreditCardIcon, DocumentTextIcon, UserCircleIcon, XIcon, ShieldCheckIcon, CameraIcon } from './icons/Icons';
 import { calculateFare, getDeposit } from '../src/utils/pricing';
@@ -7,8 +8,18 @@ import api, { paymentAPI, type ServerQuote } from '../src/api';
 import { supabase } from '../src/supabaseClient'; // Import supabase directly
 import { RAZORPAY_KEY_ID } from '../constants';
 import CameraCapture from './CameraCapture';
+import EmailVerification, { forgetStoredProof, type EmailProof } from './EmailVerification';
 import { type ParsedDocumentData, type OcrDocType } from '../src/utils/ocrEngine';
 import { addressLocality } from '../src/utils/ocrParse';
+import { signInWithGoogle } from '../src/auth';
+import {
+  readGuestRiderProfile,
+  saveGuestRiderProfile,
+  clearGuestRiderProfile,
+  fetchUserRiderProfile,
+  upsertUserRiderProfile,
+  isCustomerGoogleUser,
+} from '../src/utils/savedRiderProfile';
 
 const DocumentScanner = React.lazy(() => import('./DocumentScanner'));
 const loadOcrEngine = () => import('../src/utils/ocrEngine');
@@ -269,7 +280,38 @@ interface BookingPageProps {
   onBack: () => void;
   offers: Offer[];
   usedCoupons: string[];
+  /** Called when the server says the bike was just booked by someone else. */
+  onBikeUnavailable?: () => void;
 }
+
+const ScooterGlyph: React.FC<{ className?: string }> = ({ className = 'w-7 h-7' }) => (
+  <svg className={className} viewBox="0 0 48 32" fill="none" aria-hidden="true">
+    {/* Speed streaks */}
+    <path d="M1 19H7M3 23H8" stroke="#13DEB9" strokeWidth="2" strokeLinecap="round" opacity="0.85" />
+    {/* Rear & front wheels */}
+    <circle cx="13" cy="24" r="5" fill="#052D24" stroke="#13DEB9" strokeWidth="2" />
+    <circle cx="13" cy="24" r="1.6" fill="#FFFFFF" />
+    <circle cx="37" cy="24" r="5" fill="#052D24" stroke="#13DEB9" strokeWidth="2" />
+    <circle cx="37" cy="24" r="1.6" fill="#FFFFFF" />
+    {/* Scooter body */}
+    <path
+      d="M11 22C11 17.5 14.5 15 19.5 15H24L27.5 21H34L30.5 10.5H27.5"
+      stroke="#084C3E"
+      strokeWidth="3"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M12.5 19.5C13.5 16.5 16.5 15 20.5 15H24.5L27 21H12.5Z"
+      fill="#084C3E"
+    />
+    {/* Seat */}
+    <path d="M14.5 13.5H21.5" stroke="#052D24" strokeWidth="3.2" strokeLinecap="round" />
+    {/* Handlebar & headlight */}
+    <path d="M27.5 10.5H32.5" stroke="#052D24" strokeWidth="2.6" strokeLinecap="round" />
+    <circle cx="34.5" cy="12" r="2" fill="#13DEB9" />
+  </svg>
+);
 
 const ProgressIndicator: React.FC<{ step: number }> = ({ step }) => {
   const steps = [
@@ -277,37 +319,122 @@ const ProgressIndicator: React.FC<{ step: number }> = ({ step }) => {
     { name: 'Rider Details & KYC', num: 2 },
     { name: 'Payment & Confirm', num: 3 },
   ];
+  const clampedStep = Math.min(Math.max(step, 0), steps.length - 1);
+  const progressPct = (clampedStep / (steps.length - 1)) * 100;
+
   return (
-    <nav aria-label="Booking Progress" className="max-w-2xl mx-auto mb-8">
-      <div className="flex items-center justify-between relative">
-        <div className="absolute top-1/2 left-0 right-0 h-1 bg-[#EAEFF4] -translate-y-1/2 z-0 rounded-full"></div>
-        <div 
-          className="absolute top-1/2 left-0 h-1 bg-gradient-to-r from-primary to-primary-light -translate-y-1/2 z-0 rounded-full transition-all duration-500"
-          style={{ width: `${(step / (steps.length - 1)) * 100}%` }}
-        ></div>
+    <nav aria-label="Booking Progress" className="max-w-2xl mx-auto">
+      {/* Vehicle riding lane */}
+      <div className="relative h-9 mb-1">
+        <div className="absolute inset-y-0 left-[16.6667%] right-[16.6667%]">
+          <motion.div
+            className="absolute bottom-0 -translate-x-1/2 flex flex-col items-center pointer-events-none"
+            initial={false}
+            animate={{ left: `${progressPct}%` }}
+            transition={{ type: 'spring', stiffness: 110, damping: 18 }}
+          >
+            <motion.div
+              animate={{ y: [0, -2, 0] }}
+              transition={{ repeat: Infinity, duration: 1.2, ease: 'easeInOut' }}
+              className="drop-shadow-[0_4px_8px_rgba(8,76,62,0.22)]"
+            >
+              <ScooterGlyph className="w-9 h-7 sm:w-10 sm:h-8" />
+            </motion.div>
+          </motion.div>
+        </div>
+      </div>
+
+      {/* Road track + 3 checkpoints */}
+      <div className="relative grid grid-cols-3 items-start">
+        {/* Track background (center of checkpoint 1 to center of checkpoint 3) */}
+        <div className="absolute top-5 left-[16.6667%] right-[16.6667%] h-2 -translate-y-1/2 rounded-full bg-slate-100 border border-slate-200/80 overflow-hidden z-0">
+          {/* Road center dashed line */}
+          <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 border-t border-dashed border-slate-300/80" />
+          {/* Completed road fill */}
+          <motion.div
+            className="relative h-full rounded-full bg-gradient-to-r from-[#084C3E] via-emerald-600 to-[#13DEB9]"
+            initial={false}
+            animate={{ width: `${progressPct}%` }}
+            transition={{ type: 'spring', stiffness: 110, damping: 18 }}
+          />
+        </div>
 
         {steps.map((s, index) => {
           const isCompleted = index < step;
           const isCurrent = index === step;
           return (
-            <div key={s.name} className="relative z-10 flex flex-col items-center">
-              <div 
-                className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-xs transition-all duration-300 shadow-sm ${
-                  isCompleted
-                    ? 'bg-primary text-white scale-105 shadow-primary/20'
-                    : isCurrent
-                    ? 'bg-white border-2 border-primary text-primary ring-4 ring-primary/15 scale-110 font-black'
-                    : 'bg-white border-2 border-[#EAEFF4] text-[#7C8FAC]'
-                }`}
-              >
-                {isCompleted ? '✓' : s.num}
+            <div key={s.name} className="relative z-10 flex flex-col items-center text-center px-1">
+              <div className="relative flex items-center justify-center">
+                {isCurrent && (
+                  <span
+                    className="absolute w-12 h-12 rounded-full bg-emerald-400/20 animate-ping"
+                    aria-hidden="true"
+                  />
+                )}
+                <motion.div
+                  initial={false}
+                  animate={{
+                    scale: isCurrent ? 1.1 : isCompleted ? 1.04 : 1,
+                  }}
+                  transition={{ type: 'spring', stiffness: 260, damping: 20 }}
+                  className={`relative w-10 h-10 rounded-full flex items-center justify-center font-bold text-xs shadow-sm transition-colors duration-300 ${
+                    isCompleted
+                      ? 'bg-[#084C3E] text-white ring-4 ring-emerald-500/15 shadow-emerald-900/20'
+                      : isCurrent
+                      ? 'bg-white border-2 border-[#084C3E] text-[#084C3E] ring-4 ring-[#084C3E]/15 font-black'
+                      : 'bg-white border-2 border-[#EAEFF4] text-[#7C8FAC]'
+                  }`}
+                >
+                  <AnimatePresence mode="wait">
+                    {isCompleted ? (
+                      <motion.svg
+                        key="check"
+                        initial={{ scale: 0, rotate: -20 }}
+                        animate={{ scale: 1, rotate: 0 }}
+                        exit={{ scale: 0 }}
+                        transition={{ type: 'spring', stiffness: 320, damping: 18 }}
+                        className="w-4 h-4 text-[#13DEB9]"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={3}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M5 13l4 4L19 7" />
+                      </motion.svg>
+                    ) : (
+                      <motion.span
+                        key="num"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                      >
+                        {s.num}
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
+                </motion.div>
               </div>
-              <span 
-                className={`mt-2 text-xs font-bold whitespace-nowrap transition-colors ${
-                  isCurrent ? 'text-primary' : isCompleted ? 'text-[#2A3547]' : 'text-[#7C8FAC]'
+
+              <span
+                className={`mt-2.5 text-xs font-bold leading-tight transition-colors ${
+                  isCurrent ? 'text-[#084C3E]' : isCompleted ? 'text-[#2A3547]' : 'text-[#7C8FAC]'
                 }`}
               >
                 {s.name}
+              </span>
+
+              <span
+                className={`mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide transition-all ${
+                  isCompleted
+                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
+                    : isCurrent
+                    ? 'bg-[#084C3E]/10 text-[#084C3E] border border-[#084C3E]/20'
+                    : 'text-slate-400'
+                }`}
+              >
+                {isCompleted ? '✓ Verified' : isCurrent ? 'In Progress' : 'Pending'}
               </span>
             </div>
           );
@@ -327,12 +454,75 @@ const getVehicleCategory = (bike: Bike) => {
 
 const getVehicleColor = (bike: Bike) => bike.name.match(/\(([^)]+)\)\s*$/)?.[1] || '';
 
-const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBooking, onBack, offers, usedCoupons }) => {
-  const { bike, searchParams, addons, totalFare } = bookingDetails;
-  const [step, setStep] = useState(0);
+const BOOKING_DRAFT_KEY = 'rr_booking_draft';
+const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
 
-  // Enhanced rider information state
-  const [riderInfo, setRiderInfo] = useState<Partial<RiderInformation>>({
+interface BookingDraft {
+  bikeId: number;
+  step: number;
+  savedAt: number;
+  riderInfo: Partial<RiderInformation>;
+  localAddressDiffers: boolean;
+  termsAccepted: boolean;
+  documentsAcknowledged: boolean;
+  couponCode: string;
+  appliedCoupon: Offer | null;
+  discount: number;
+}
+
+const readBookingDraft = (bikeId: number): BookingDraft | null => {
+  try {
+    const raw = localStorage.getItem(BOOKING_DRAFT_KEY);
+    if (!raw) return null;
+    const draft = JSON.parse(raw) as BookingDraft;
+    if (!draft || draft.bikeId !== bikeId || Date.now() - draft.savedAt > DRAFT_TTL_MS) {
+      return null;
+    }
+    return draft;
+  } catch {
+    return null;
+  }
+};
+
+const clearBookingDraft = () => {
+  try {
+    localStorage.removeItem(BOOKING_DRAFT_KEY);
+  } catch {
+    // ignore
+  }
+};
+
+const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBooking, onBack, offers, usedCoupons, onBikeUnavailable }) => {
+  const bikeTaken = (message: string) => /no longer available|booked by someone else/i.test(message || '');
+  const { bike, searchParams, addons, totalFare } = bookingDetails;
+  const [initialDraft] = useState<BookingDraft | null>(() => readBookingDraft(bike.id));
+  const [savedGuestProfile] = useState(() => readGuestRiderProfile());
+  const [restoredFromInterrupt, setRestoredFromInterrupt] = useState<boolean>(() => Boolean(initialDraft && initialDraft.step >= 1));
+  const [prefilledFromSaved, setPrefilledFromSaved] = useState<boolean>(() => Boolean(!initialDraft?.riderInfo?.userName && savedGuestProfile?.userName));
+  const [googleUserEmail, setGoogleUserEmail] = useState<string | null>(null);
+  const [isGoogleConnecting, setIsGoogleConnecting] = useState(false);
+  // Browser security prevents persisting File objects across refreshes; if user was on payment (step 2), return to KYC (step 1) with all text fields intact.
+  const [step, setStep] = useState(() => (initialDraft ? Math.min(initialDraft.step, 1) : 0));
+  // Proof that the customer owns the email (code by email, or their verified Google account).
+  const [emailProof, setEmailProof] = useState<EmailProof | null>(null);
+  const emailRejected = (message: string) => /verify your email/i.test(message || '');
+  const handleEmailRejected = () => {
+    forgetStoredProof(riderInfo.emailId || '');
+    setEmailProof(null);
+    setErrors(prev => ({ ...prev, emailVerify: 'Please verify your email again to finish the booking.' }));
+    setStep(1);
+  };
+
+  // Each step is a new screen: start it at the top (with the progress bar visible),
+  // otherwise the shorter payment step opens scrolled down at the footer.
+  const firstStepRender = useRef(true);
+  useEffect(() => {
+    if (firstStepRender.current) { firstStepRender.current = false; return; }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [step]);
+
+  // Enhanced rider information state (auto-fills from draft -> saved guest profile -> Google account)
+  const [riderInfo, setRiderInfo] = useState<Partial<RiderInformation>>(() => ({
     applicationNumber: '',
     userName: '',
     contactNumber: '',
@@ -348,6 +538,7 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
     panNumber: '',
     deliveryExecutive: false,
     deliveryId: '',
+    ...((initialDraft?.riderInfo?.userName ? initialDraft.riderInfo : savedGuestProfile) || {}),
     rentalPeriodCommencementDate: searchParams.pickupDate,
     startedDate: searchParams.pickupDate,
     returnDate: searchParams.dropDate,
@@ -356,7 +547,38 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
     vehicleCategory: getVehicleCategory(bike),
     vehicleColor: getVehicleColor(bike),
     vehicleIdNumber: ''
-  });
+  }));
+
+  // If signed in with Google (not an internal admin session), load saved rider_information from Supabase
+  useEffect(() => {
+    let active = true;
+    supabase.auth.getUser().then(async ({ data }) => {
+      const authUser = data?.user;
+      if (!active || !isCustomerGoogleUser(authUser)) return;
+      setGoogleUserEmail(authUser!.email || authUser!.user_metadata?.email || 'Connected');
+      const accountProfile = await fetchUserRiderProfile(authUser!.id);
+      if (!active) return;
+      setRiderInfo(prev => ({
+        ...prev,
+        userName: prev.userName || accountProfile?.userName || authUser.user_metadata?.full_name || authUser.user_metadata?.name || '',
+        contactNumber: prev.contactNumber || accountProfile?.contactNumber || '',
+        alternateNumber: prev.alternateNumber || accountProfile?.alternateNumber || '',
+        emailId: prev.emailId || accountProfile?.emailId || authUser.email || '',
+        localAddress: prev.localAddress || accountProfile?.localAddress || '',
+        localAddressProof: prev.localAddressProof || accountProfile?.localAddressProof || '',
+        permanentAddress: prev.permanentAddress || accountProfile?.permanentAddress || '',
+        permanentAddressProof: prev.permanentAddressProof || accountProfile?.permanentAddressProof || 'Aadhaar Card',
+        aadhaarNumber: prev.aadhaarNumber || accountProfile?.aadhaarNumber || '',
+        panNumber: prev.panNumber || accountProfile?.panNumber || '',
+        deliveryExecutive: prev.deliveryExecutive ?? accountProfile?.deliveryExecutive ?? false,
+        deliveryId: prev.deliveryId || accountProfile?.deliveryId || '',
+      }));
+      if (accountProfile?.userName) {
+        setPrefilledFromSaved(true);
+      }
+    });
+    return () => { active = false; };
+  }, []);
 
   const [applicationNumber, setApplicationNumber] = useState('');
   const [loadingAppNumber, setLoadingAppNumber] = useState(false);
@@ -368,7 +590,7 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
   const [panCardFile, setPanCardFile] = useState<File | null>(null);
   // A Bangalore address on the Aadhaar doubles as the local address (the Aadhaar is the proof).
   // Otherwise — or if the customer says they live elsewhere now — a local address and proof are required.
-  const [localAddressDiffers, setLocalAddressDiffers] = useState(false);
+  const [localAddressDiffers, setLocalAddressDiffers] = useState(() => initialDraft?.localAddressDiffers ?? false);
   const aadhaarLocality = (riderInfo.permanentAddressProof || 'Aadhaar Card') === 'Aadhaar Card' && aadhaarFile
     ? addressLocality(riderInfo.permanentAddress)
     : 'unknown';
@@ -377,18 +599,40 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
     ? { address: riderInfo.permanentAddress, proofType: 'Aadhaar Card', proofFile: undefined }
     : { address: riderInfo.localAddress, proofType: riderInfo.localAddressProof || undefined, proofFile: localProofFile || undefined };
 
-  const [termsAccepted, setTermsAccepted] = useState(false);
-  const [documentsAcknowledged, setDocumentsAcknowledged] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(() => initialDraft?.termsAccepted ?? false);
+  const [documentsAcknowledged, setDocumentsAcknowledged] = useState(() => initialDraft?.documentsAcknowledged ?? false);
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [isTermsModalOpen, setIsTermsModalOpen] = useState(false);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
 
   // Coupon state
-  const [couponCode, setCouponCode] = useState('');
+  const [couponCode, setCouponCode] = useState(() => initialDraft?.couponCode ?? '');
   const [couponError, setCouponError] = useState('');
-  const [appliedCoupon, setAppliedCoupon] = useState<Offer | null>(null);
-  const [discount, setDiscount] = useState(0);
+  const [appliedCoupon, setAppliedCoupon] = useState<Offer | null>(() => initialDraft?.appliedCoupon ?? null);
+  const [discount, setDiscount] = useState(() => initialDraft?.discount ?? 0);
+
+  // Auto-save booking draft so interruptions (refresh / tab switch / network drop) don't wipe entered details
+  useEffect(() => {
+    try {
+      const draft: BookingDraft = {
+        bikeId: bike.id,
+        step,
+        savedAt: Date.now(),
+        // ID numbers are never kept in the browser; they come back from the documents.
+        riderInfo: { ...riderInfo, aadhaarNumber: '', panNumber: '' },
+        localAddressDiffers,
+        termsAccepted,
+        documentsAcknowledged,
+        couponCode,
+        appliedCoupon,
+        discount,
+      };
+      localStorage.setItem(BOOKING_DRAFT_KEY, JSON.stringify(draft));
+    } catch {
+      // ignore quota / privacy mode errors
+    }
+  }, [bike.id, step, riderInfo, localAddressDiffers, termsAccepted, documentsAcknowledged, couponCode, appliedCoupon, discount]);
 
   // Pricing calculation
   const onlineFareDetails = calculateFare({
@@ -719,6 +963,7 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
     if (!riderInfo.contactNumber || !/^\d{10}$/.test(riderInfo.contactNumber)) newErrors.contactNumber = 'A valid 10-digit contact number is required.';
     if (riderInfo.alternateNumber && !/^\d{10}$/.test(riderInfo.alternateNumber)) newErrors.alternateNumber = 'Alternate number must be 10 digits.';
     if (!riderInfo.emailId || !/\S+@\S+\.\S+/.test(riderInfo.emailId)) newErrors.emailId = 'A valid email is required.';
+    else if (!emailProof || emailProof.email !== riderInfo.emailId.trim().toLowerCase()) newErrors.emailVerify = 'Verify your email before continuing: tap "Send code" below the email field.';
     if (!riderInfo.permanentAddress?.trim()) newErrors.permanentAddress = 'Permanent address is required.';
     if (!useAadhaarAsLocal) {
       if (!riderInfo.localAddress?.trim()) newErrors.localAddress = 'Your current Bangalore address is required.';
@@ -817,7 +1062,8 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
         searchParams,
         user: apiUser,
         addons,
-        couponCode: appliedCoupon?.code || null
+        couponCode: appliedCoupon?.code || null,
+        emailToken: emailProof?.token ?? null
       });
 
       const { bookingId, razorpayOrderId, amount, currency } = data;
@@ -828,8 +1074,9 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
         key: data.key || RAZORPAY_KEY_ID, // same key the server used to create the order
         amount: amount, // Amount in paise
         currency: currency,
-        name: 'RoAd RoBos',
-        description: 'Bike Rental Payment',
+        name: "RoAd RoBo's",
+        description: `${bike.name} • ${searchParams.pickupLocation || 'Bangalore'}`,
+        image: `${window.location.origin}/logo-mark.png`,
         order_id: razorpayOrderId,
         handler: async function (response: any) {
           try {
@@ -841,6 +1088,11 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
             });
 
             if (verifyResponse.success) {
+              saveGuestRiderProfile(riderInfo);
+              supabase.auth.getUser().then(({ data }) => {
+                if (isCustomerGoogleUser(data?.user)) upsertUserRiderProfile(data!.user!.id, riderInfo);
+              });
+              clearBookingDraft();
               onConfirmBooking({
                 ...bookingDetails,
                 baseFare: quote.baseFare,
@@ -866,6 +1118,7 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
           } catch (err: any) {
             console.error('Payment verification error:', err);
             alert(`Payment verification failed:\n${err.message}\n\nPlease contact support with your payment details if money was deducted.`);
+            if (bikeTaken(err.message)) onBikeUnavailable?.();
           }
         },
         prefill: {
@@ -873,8 +1126,17 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
           email: riderInfo.emailId,
           contact: riderInfo.contactNumber
         },
+        notes: {
+          booking_id: bookingId,
+          bike_name: bike.name,
+          pickup_location: searchParams.pickupLocation || 'Bangalore'
+        },
+        modal: {
+          confirm_close: true
+        },
         theme: {
-          color: '#084C3E'
+          color: '#084C3E',
+          backdrop_color: 'rgba(5, 45, 36, 0.72)'
         }
       };
 
@@ -884,6 +1146,8 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
     } catch (error: any) {
       console.error('Online payment error:', error);
       alert(`Payment failed: ${error.message}`);
+      if (bikeTaken(error.message)) onBikeUnavailable?.();
+      if (emailRejected(error.message)) handleEmailRejected();
     } finally {
       setIsProcessing(false);
     }
@@ -927,11 +1191,17 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
         searchParams,
         user: apiUser,
         addons,
-        couponCode: appliedCoupon?.code || null
+        couponCode: appliedCoupon?.code || null,
+        emailToken: emailProof?.token ?? null
       });
       const quote: ServerQuote = data.quote;
 
       // Success
+      saveGuestRiderProfile(riderInfo);
+      supabase.auth.getUser().then(({ data }) => {
+        if (isCustomerGoogleUser(data?.user)) upsertUserRiderProfile(data!.user!.id, riderInfo);
+      });
+      clearBookingDraft();
       onConfirmBooking({
         ...bookingDetails,
         baseFare: quote.baseFare,
@@ -952,6 +1222,8 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
     } catch (error: any) {
       console.error('Cash booking error:', error);
       alert(`Booking failed: ${error.message}`);
+      if (bikeTaken(error.message)) onBikeUnavailable?.();
+      if (emailRejected(error.message)) handleEmailRejected();
     } finally {
       setIsProcessing(false);
     }
@@ -1079,6 +1351,92 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
 
           {step === 1 && (
             <div className="bg-white p-8 rounded-xl shadow-md">
+              {restoredFromInterrupt && (
+                <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/90 px-4 py-3 text-xs text-emerald-900">
+                  <div className="flex items-start gap-2.5">
+                    <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white font-bold">✓</span>
+                    <div>
+                      <p className="font-bold">Your booking details were restored</p>
+                      <p className="text-emerald-800/80 mt-0.5">All your form fields are saved. Only your KYC document photos need to be re-attached before payment.</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setRestoredFromInterrupt(false)}
+                    className="self-start sm:self-center text-[11px] font-bold text-emerald-800 hover:underline shrink-0"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+              <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/90 px-4 py-3 text-xs">
+                {googleUserEmail ? (
+                  <div className="flex items-center gap-2.5 text-emerald-800">
+                    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white font-bold">✓</span>
+                    <span>
+                      Signed in with Google (<span className="font-semibold">{googleUserEmail}</span>) — your saved details are auto-filled.
+                    </span>
+                  </div>
+                ) : (
+                  <>
+                    <div className="text-slate-700">
+                      <span className="font-bold text-[#2A3547]">
+                        {prefilledFromSaved ? '✓ Previous guest details auto-filled.' : 'Booking as guest — no account required.'}
+                      </span>{' '}
+                      <span className="text-slate-500">Sign in with Google to save &amp; auto-fill across devices.</span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {prefilledFromSaved && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            clearGuestRiderProfile();
+                            setPrefilledFromSaved(false);
+                            setRiderInfo(prev => ({
+                              ...prev,
+                              userName: '',
+                              contactNumber: '',
+                              alternateNumber: '',
+                              emailId: '',
+                              localAddress: '',
+                              permanentAddress: '',
+                              aadhaarNumber: '',
+                              panNumber: '',
+                              deliveryExecutive: false,
+                              deliveryId: '',
+                            }));
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-slate-500 hover:bg-slate-200/70"
+                        >
+                          Clear
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={isGoogleConnecting}
+                        onClick={async () => {
+                          setIsGoogleConnecting(true);
+                          const res = await signInWithGoogle('/booking');
+                          if (!res.success) {
+                            alert(res.error || 'Could not start Google sign-in.');
+                            setIsGoogleConnecting(false);
+                          }
+                        }}
+                        className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 font-bold text-[11px] shadow-2xs transition-colors disabled:opacity-60"
+                      >
+                        <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" aria-hidden="true">
+                          <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                          <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                          <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
+                          <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
+                        </svg>
+                        <span>{isGoogleConnecting ? 'Connecting…' : 'Continue with Google'}</span>
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+
               <div className="flex justify-between items-center mb-6">
                 <h2 className="text-xl font-heading font-extrabold uppercase tracking-widest">Step 2: Rider Information</h2>
                 <button
@@ -1289,9 +1647,17 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
                       id="emailId"
                       value={riderInfo.emailId || ''}
                       onChange={e => handleRiderInfoChange('emailId', e.target.value)}
-                      className={inputClasses(!!errors.emailId)}
+                      className={inputClasses(!!errors.emailId || !!errors.emailVerify)}
                     />
                     {errors.emailId && <p className="text-red-500 text-xs mt-1">{errors.emailId}</p>}
+                    <EmailVerification
+                      email={riderInfo.emailId || ''}
+                      error={errors.emailVerify}
+                      onChange={proof => {
+                        setEmailProof(proof);
+                        if (proof) setErrors(prev => { const { emailVerify: _e, ...rest } = prev; return rest; });
+                      }}
+                    />
                   </div>
                 </div>
 

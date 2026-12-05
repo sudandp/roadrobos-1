@@ -3,6 +3,7 @@ import { type Bike } from '../types';
 import { getDeposit, getWeekendRate, getPlanRateWithSurge, WEEKEND_SURGE_RATE } from '../src/utils/pricing';
 import { InformationCircleIcon, ChevronDownIcon, CashIcon, GaugeIcon, TrendingUpIcon } from './icons/Icons';
 import BikeCard from './BikeCard';
+import { useBikeAvailability, slotForGroup } from '../src/hooks/useBikeAvailability';
 
 interface PricingSectionProps {
     city: string;
@@ -23,6 +24,7 @@ const TARIFF_KEY_MAP: Record<TariffType, keyof Bike['price']> = {
 const BIKE_TYPES: ('All' | Bike['type'])[] = ['All', 'Scooter', 'Gear', 'Electric', 'Superbike'];
 
 const PricingSection: React.FC<PricingSectionProps> = ({ city, onSelectBike, bikes }) => {
+    const slots = useBikeAvailability(null, bikes); // free right now, all hubs
     const [activeTariff, setActiveTariff] = useState<TariffType>('Daily');
     const [activeBikeType, setActiveBikeType] = useState<typeof BIKE_TYPES[number]>('All');
     const [sortBy, setSortBy] = useState('price-asc');
@@ -217,7 +219,7 @@ const PricingSection: React.FC<PricingSectionProps> = ({ city, onSelectBike, bik
                 {/* Pricing Cards (Mobile) */}
                 <div className="md:hidden space-y-4">
                     {displayedBikes.map(bike => (
-                        <BikeCard key={bike.id} bike={bike} onSelectBike={onSelectBike} />
+                        <BikeCard key={bike.id} bike={bike} onSelectBike={onSelectBike} slot={slotForGroup(bike, bikes, slots)} />
                     ))}
                 </div>
 

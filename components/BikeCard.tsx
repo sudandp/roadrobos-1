@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
-import { type Bike } from '../types';
+import { type Bike, type BikeSlot } from '../types';
 import { getDeposit } from '../src/utils/pricing';
 
 interface BikeCardProps {
     bike: Bike;
     onSelectBike: (bike: Bike) => void;
+    /** Free units for the customer's hub and time window (from the server). */
+    slot?: BikeSlot;
 }
 
-const BikeCard: React.FC<BikeCardProps> = ({ bike, onSelectBike }) => {
+const BikeCard: React.FC<BikeCardProps> = ({ bike, onSelectBike, slot }) => {
     const [isImageLoaded, setIsImageLoaded] = useState(false);
     const [selectedImageIndex, setSelectedImageIndex] = useState(0);
 
@@ -15,15 +17,19 @@ const BikeCard: React.FC<BikeCardProps> = ({ bike, onSelectBike }) => {
 
     const isElectric = bike.type === 'Electric';
     const isSuperbike = bike.type === 'Superbike';
-    const isBooked = bike.availability === 'Booked' || ((bike.totalStock ?? 1) > 0 && bike.availableCount !== undefined && bike.availableCount <= 0);
+    const isBooked = slot ? slot.available <= 0 : bike.availability === 'Booked';
     const isUnavailable = ['Unavailable', 'Maintenance', 'Service', 'In Service', 'Critical Fix', 'Archived'].includes(bike.availability);
     const isComingSoon = bike.availability === 'Coming Soon' || !isElectric;
     const canBook = !isBooked && !isUnavailable && !isComingSoon;
 
-    const statusBadgeText = isBooked
-        ? 'Booked'
+    const statusBadgeText = isComingSoon && !isUnavailable
+        ? 'Coming Soon'
+        : isBooked
+        ? (slot && slot.units === 0 ? 'Not Available' : 'Booked')
         : isUnavailable
         ? 'Not Available'
+        : canBook && slot
+        ? `${slot.available} available`
         : bike.availability;
 
     const statusBadgeClass = isBooked

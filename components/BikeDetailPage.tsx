@@ -4,6 +4,7 @@ import { pickupLocations as defaultPickupLocations } from '../constants';
 import BikeCard from './BikeCard';
 import { ChevronLeftIcon, ChevronRightIcon, ShieldCheckIcon, SupportIcon, CogIcon } from './icons/Icons';
 import Card from './Card';
+import { useBikeAvailability, slotForGroup } from '../src/hooks/useBikeAvailability';
 import { calculateFare, getDeposit, getWeekendRate, WEEKEND_SURGE_RATE } from '../src/utils/pricing';
 
 interface BikeDetailPageProps {
@@ -156,10 +157,15 @@ const BookingWidget: React.FC<{ bike: Bike, searchParams: SearchParams | null, p
         return result.totalPayable || result.baseFare;
     }, [bike, currentSearchParams, addons]);
 
-    const isBooked = bike.availability === 'Booked' || ((bike.totalStock ?? 1) > 0 && bike.availableCount !== undefined && bike.availableCount <= 0);
+    const slots = useBikeAvailability(currentSearchParams, bike);
+    const slot = slots?.[bike.id];
+    const isBooked = slot ? slot.available <= 0 : bike.availability === 'Booked';
     const isUnavailable = ['Unavailable', 'Maintenance', 'Service', 'In Service', 'Critical Fix', 'Archived'].includes(bike.availability);
     const isBookable = !isBooked && !isUnavailable && bike.availability !== 'Coming Soon' && bike.type === 'Electric';
-    const availabilityLabel = isBooked ? 'Booked' : isUnavailable ? 'Not Available' : bike.availability;
+    const availabilityLabel = isBooked
+        ? (slot && slot.units === 0 ? 'Not at this hub' : 'Booked for this time')
+        : isUnavailable ? 'Not Available'
+        : isBookable && slot ? `${slot.available} available` : bike.availability;
 
     return (
         <Card className="p-7 sticky top-28 border border-[#EAEFF4] shadow-[0_10px_35px_-5px_rgba(0,0,0,0.06)] rounded-3xl bg-white">
@@ -274,7 +280,7 @@ const BookingWidget: React.FC<{ bike: Bike, searchParams: SearchParams | null, p
                     onClick={() => onBookNow(bike, currentSearchParams, addons, totalFare)}
                     className="w-full bg-primary hover:bg-primary-dark text-white font-bold text-xs py-4 rounded-full shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                    <span>{isBooked ? 'Currently Booked' : isUnavailable ? 'Not Available' : !isBookable ? 'Coming Soon' : 'Proceed to Booking'}</span>
+                    <span>{isBooked ? (slot && slot.units === 0 ? 'Not available at this hub' : 'Booked for this time') : isUnavailable ? 'Not Available' : !isBookable ? 'Coming Soon' : 'Proceed to Booking'}</span>
                     {isBookable && <span>→</span>}
                 </button>
                 <p className="text-[11px] text-[#7C8FAC] text-center mt-3">
@@ -286,6 +292,7 @@ const BookingWidget: React.FC<{ bike: Bike, searchParams: SearchParams | null, p
 };
 
 const BikeDetailPage: React.FC<BikeDetailPageProps> = ({ bike, allBikes, searchParams, pickupLocations = defaultPickupLocations, onBack, onBookNow, onSelectBike }) => {
+    const similarSlots = useBikeAvailability(searchParams, allBikes);
     const similarBikes = useMemo(() => {
         return allBikes.filter(b => b.type === bike.type && b.id !== bike.id).slice(0, 3);
     }, [allBikes, bike]);
@@ -390,7 +397,7 @@ const BikeDetailPage: React.FC<BikeDetailPageProps> = ({ bike, allBikes, searchP
                         </div>
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                             {similarBikes.map(b => (
-                                <BikeCard key={b.id} bike={b} onSelectBike={onSelectBike} />
+                                <BikeCard key={b.id} bike={b} onSelectBike={onSelectBike} slot={slotForGroup(b, allBikes, similarSlots)} />
                             ))}
                         </div>
                     </div>

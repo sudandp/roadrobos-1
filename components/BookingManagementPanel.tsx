@@ -3,10 +3,11 @@ import { supabase } from '../src/supabaseClient';
 import api from '../src/api';
 import DateRangeFilter, { FilterParams } from './DateRangeFilter';
 import {
-    PageHeader, Panel, StatCard, Badge, Avatar, EmptyState, LoadingState, Button, Segmented, table, formatINR, formatDate,
+    PageHeader, Panel, StatCard, Badge, Avatar, EmptyState, LoadingState, Button, Segmented, Modal, Field, textareaCls, table, formatINR, formatDate,
     RupeeGlyph, ClockGlyph, BoltGlyph, CheckGlyph, DownloadGlyph, CalendarGlyph,
 } from './admin/ui';
 import { isPaidStatus, normaliseBooking, bookingWindow, type AdminBooking } from './admin/bookingUtils';
+import KycModal from './admin/KycModal';
 
 interface BookingManagementPanelProps {
     initialFilter?: 'all' | 'active' | 'completed' | 'cancelled';
@@ -20,6 +21,9 @@ const BookingManagementPanel: React.FC<BookingManagementPanelProps> = ({ initial
     const [paymentFilter, setPaymentFilter] = useState<'all' | 'paid' | 'pending'>(initialPaymentFilter);
     const [query, setQuery] = useState('');
     const [markingId, setMarkingId] = useState<string | null>(null);
+    const [action, setAction] = useState<{ booking: AdminBooking; to: StatusAction } | null>(null);
+    const [notice, setNotice] = useState<string | null>(null);
+    const [kycFor, setKycFor] = useState<AdminBooking | null>(null);
 
     // Defaults to the current month
     const [dateParams, setDateParams] = useState<FilterParams>(() => {
@@ -77,6 +81,29 @@ const BookingManagementPanel: React.FC<BookingManagementPanelProps> = ({ initial
         return !!end && end >= new Date();
     };
     const isCancelled = (b: AdminBooking) => (b.status || '').toLowerCase() === 'cancelled';
+    const st = (b: AdminBooking) => (b.status || '').toLowerCase();
+
+    const applyStatus = (b: AdminBooking, to: StatusAction, refundDue: boolean) => {
+        setBookings(prev => prev.map(x => x.id === b.id ? { ...x, status: to } : x));
+        setNotice(to === 'cancelled'
+            ? `Booking ${b.booking_id} cancelled. The unit is free to book again.${refundDue ? ` It was paid online: refund ${formatINR(b.total_fare)} to the customer from the Razorpay dashboard.` : ''}`
+            : to === 'started' ? `Booking ${b.booking_id} handed over. The unit is on rent until marked returned.`
+            : `Booking ${b.booking_id} returned. The unit is free to book again.`);
+    };
+
+    // Hand over / return / cancel buttons for one booking
+    const actionButtons = (b: AdminBooking) => {
+        const s = st(b);
+        if (!b.booking_id) return null;
+        return (
+            <>
+                {b.rider_info_id && <Button size="sm" variant="ghost" onClick={() => setKycFor(b)} title="ID and documents">Documents</Button>}
+                {(s === 'pending' || s === 'accepted') && <Button size="sm" variant="secondary" onClick={() => setAction({ booking: b, to: 'started' })} title="Customer collected the bike">Hand over</Button>}
+                {s === 'started' && <Button size="sm" onClick={() => setAction({ booking: b, to: 'completed' })} title="Customer returned the bike">Mark returned</Button>}
+                {(s === 'pending' || s === 'accepted') && <Button size="sm" variant="ghost" className="text-rose-600 hover:bg-rose-50" onClick={() => setAction({ booking: b, to: 'cancelled' })}>Cancel</Button>}
+            </>
+        );
+    };
 
     const searched = bookings.filter(b => !query || `${b.booking_id} ${b.user_name} ${b.user_phone} ${b.bike_name}`.toLowerCase().includes(query.toLowerCase()));
     const filteredBookings = searched.filter(b => {
@@ -114,9 +141,10 @@ const BookingManagementPanel: React.FC<BookingManagementPanelProps> = ({ initial
         URL.revokeObjectURL(url);
     };
 
-    const statusBadge = (b: AdminBooking) => isCancelled(b)
-        ? <Badge tone="danger">Cancelled</Badge>
-        : isActiveBooking(b) ? <Badge tone="info">Upcoming / active</Badge> : <Badge tone="neutral">Completed</Badge>;
+    const statusBadge = (b: AdminBooking) => isCancelled(b) ? <Badge tone="danger">Cancelled</Badge>
+        : st(b) === 'started' ? <Badge tone={isActiveBooking(b) ? 'brand' : 'warning'}>{isActiveBooking(b) ? 'On rent' : 'Overdue return'}</Badge>
+        : st(b) === 'completed' ? <Badge tone="success">Returned</Badge>
+        : isActiveBooking(b) ? <Badge tone="info">Upcoming</Badge> : <Badge tone="neutral">Ended · not marked</Badge>;
 
     return (
         <div>
@@ -128,6 +156,13 @@ const BookingManagementPanel: React.FC<BookingManagementPanelProps> = ({ initial
                     <Button variant="secondary" icon={<DownloadGlyph />} onClick={handleExport} disabled={filteredBookings.length === 0}>Export CSV</Button>
                 </>}
             />
+
+            {notice && (
+                <div className="mb-4 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900" role="status">
+                    <p className="flex-1">{notice}</p>
+                    <button type="button" className="text-emerald-700 font-medium hover:underline" onClick={() => setNotice(null)}>Dismiss</button>
+                </div>
+            )}
 
             <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
                 <StatCard label="Collected" value={formatINR(totalRevenue)} hint="Paid bookings in this period" icon={<RupeeGlyph />} tone="success" onClick={() => setPaymentFilter('paid')} />
@@ -201,6 +236,7 @@ const BookingManagementPanel: React.FC<BookingManagementPanelProps> = ({ initial
                                             <Button size="sm" variant="secondary" className="ml-auto" disabled={markingId === b.id} onClick={() => handleMarkPaid(b.id)}>Mark paid</Button>
                                         )}
                                     </div>
+                                    <div className="flex flex-wrap gap-2">{actionButtons(b)}</div>
                                 </li>
                             ))}
                         </ul>
@@ -218,6 +254,7 @@ const BookingManagementPanel: React.FC<BookingManagementPanelProps> = ({ initial
                                         <th className={`${table.th} text-right`}>Amount</th>
                                         <th className={table.th}>Payment</th>
                                         <th className={table.th}>Status</th>
+                                        <th className={table.th}>Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody className={table.tbody}>
@@ -258,6 +295,7 @@ const BookingManagementPanel: React.FC<BookingManagementPanelProps> = ({ initial
                                                 </div>
                                             </td>
                                             <td className={table.td}>{statusBadge(b)}</td>
+                                            <td className={table.td}><div className="flex items-center gap-1.5 whitespace-nowrap">{actionButtons(b)}</div></td>
                                         </tr>
                                     ))}
                                 </tbody>
@@ -267,7 +305,54 @@ const BookingManagementPanel: React.FC<BookingManagementPanelProps> = ({ initial
                     </>
                 )}
             </Panel>
+            {kycFor && kycFor.rider_info_id && <KycModal riderInfoId={kycFor.rider_info_id} bookingRef={kycFor.booking_id} customer={kycFor.user_name} onClose={() => setKycFor(null)} />}
+            {action && <StatusModal booking={action.booking} to={action.to} onClose={() => setAction(null)} onDone={applyStatus} />}
         </div>
+    );
+};
+
+type StatusAction = 'started' | 'completed' | 'cancelled';
+
+const ACTION_TEXT: Record<StatusAction, { title: string; desc: string; button: string; noteLabel: string; placeholder: string }> = {
+    started: { title: 'Hand over bike', desc: 'The customer has collected the bike. It stays on rent (not bookable) until you mark it returned.', button: 'Confirm hand-over', noteLabel: 'Note (optional)', placeholder: 'e.g. Registration KA01AB1234, battery 100%, ID checked' },
+    completed: { title: 'Mark returned', desc: 'The customer has returned the bike. The unit becomes free to book again right away.', button: 'Confirm return', noteLabel: 'Condition / note (optional)', placeholder: 'e.g. Returned OK, no damage' },
+    cancelled: { title: 'Cancel booking', desc: 'The booking is cancelled and the unit is free to book again. This cannot be undone.', button: 'Cancel booking', noteLabel: 'Reason (required)', placeholder: 'e.g. Customer called to cancel' },
+};
+
+const StatusModal: React.FC<{ booking: AdminBooking; to: StatusAction; onClose: () => void; onDone: (b: AdminBooking, to: StatusAction, refundDue: boolean) => void }> = ({ booking, to, onClose, onDone }) => {
+    const [note, setNote] = useState('');
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const t = ACTION_TEXT[to];
+    const paidOnline = to === 'cancelled' && isPaidStatus(booking.payment_status) && (booking.payment_mode || '').toUpperCase() === 'ONLINE';
+
+    const submit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (to === 'cancelled' && !note.trim()) { setError('Give a reason for cancelling.'); return; }
+        setSaving(true); setError(null);
+        try {
+            const r = await api.admin.setBookingStatus(booking.booking_id, to, note.trim());
+            onDone(booking, to, !!r?.refund_due);
+            onClose();
+        } catch (err: any) {
+            setError(err?.message || 'Could not update the booking');
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <Modal as="form" title={`${t.title} · ${booking.booking_id}`} description={t.desc} onClose={onClose} onSubmit={submit}
+            footer={<><Button variant="secondary" onClick={onClose} disabled={saving}>Back</Button><Button type="submit" variant={to === 'cancelled' ? 'danger' : 'brand'} disabled={saving}>{saving ? 'Saving…' : t.button}</Button></>}>
+            <div className="space-y-4">
+                <p className="text-sm text-slate-700"><span className="font-semibold">{booking.user_name}</span> · {booking.bike_name} · {formatDate(booking.pickup_date)} {booking.pickup_time} → {formatDate(booking.drop_date)} {booking.drop_time}</p>
+                {paidOnline && <p className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-900">Paid online ({formatINR(booking.total_fare)}). After cancelling, issue the refund from the Razorpay dashboard.</p>}
+                <Field label={t.noteLabel} htmlFor="status-note">
+                    <textarea id="status-note" rows={3} value={note} onChange={e => setNote(e.target.value)} className={textareaCls} placeholder={t.placeholder} maxLength={500} autoFocus={to === 'cancelled'} />
+                </Field>
+                {error && <p className="text-sm text-rose-600">{error}</p>}
+            </div>
+        </Modal>
     );
 };
 

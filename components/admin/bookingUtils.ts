@@ -21,6 +21,7 @@ export interface AdminBooking {
     payment_status: string;
     created_at: string;
     status?: string;
+    rider_info_id?: string | null;
 }
 
 // "Mark paid" in the admin writes `completed`; Razorpay flows write `paid`.

@@ -15,6 +15,8 @@ export interface BookingRequest {
     user: Record<string, unknown>;
     addons?: { helmet: boolean; insurance: boolean };
     couponCode?: string | null;
+    /** From emailAPI.checkCode; not needed when signed in with the same verified email. */
+    emailToken?: string | null;
 }
 
 export interface ServerQuote {
@@ -131,6 +133,21 @@ const resolveBikeAvailability = (bike: any) => {
 };
 
 export const bikeAPI = {
+    /** Free units per model for a hub and time window (counted on the server). */
+    availability: async (p: { pickupLocation?: string; pickupDate?: string; pickupTime?: string; dropDate?: string; dropTime?: string }): Promise<Record<number, import('../types').BikeSlot>> => {
+        const { data, error } = await supabase.rpc('bike_availability', {
+            p_location: p.pickupLocation || null,
+            p_pickup_date: p.pickupDate || null,
+            p_pickup_time: p.pickupTime || null,
+            p_drop_date: p.dropDate || null,
+            p_drop_time: p.dropTime || null,
+        });
+        if (error) throw new Error(error.message);
+        const out: Record<number, import('../types').BikeSlot> = {};
+        for (const r of (data || []) as any[]) out[Number(r.bike_id)] = { units: Number(r.units) || 0, available: Number(r.available) || 0 };
+        return out;
+    },
+
     getAll: async (filters?: { type?: string; availability?: string }) => {
 
         let query = supabase
@@ -408,6 +425,14 @@ export const bookingAPI = {
 /**
  * RAZORPAY LIVE MODE - Payment API
  */
+/** Email ownership check before booking (code sent from bookings@roadrobos.com). */
+export const emailAPI = {
+    sendCode: (email: string): Promise<{ ok: true; expiresIn: number; resendIn: number }> =>
+        invokeBookingFunction('email-verify', { action: 'send', email }),
+    checkCode: (email: string, code: string): Promise<{ ok: true; token: string; validFor: number }> =>
+        invokeBookingFunction('email-verify', { action: 'check', email, code }),
+};
+
 export const paymentAPI = {
     // Verifies the Razorpay checkout result. The server looks up the booking it
     // priced when the order was created; no booking data is sent from here.
@@ -927,6 +952,7 @@ export const adminAPI = {
         }
 
         return (data || []).map((l: any) => ({
+            id: l.id,
             name: l.name,
             status: (l.status as LocationStatus) || 'active'
         }));
@@ -978,6 +1004,94 @@ export const adminAPI = {
     },
 
     // Bike Units (Individual Assets)
+    /** Units of each model at each hub: { [bikeId]: { [locationId]: units } } */
+    getHubStock: async (): Promise<Record<number, Record<number, number>>> => {
+        const { data, error } = await supabase.from('bike_hub_stock').select('bike_id, location_id, units');
+        if (error) throw new Error(error.message);
+        const out: Record<number, Record<number, number>> = {};
+        for (const r of (data || []) as any[]) (out[r.bike_id] ||= {})[r.location_id] = Number(r.units) || 0;
+        return out;
+    },
+
+    /** Saves the unit count of one model at every hub given (0 removes it). */
+    setHubStock: async (bikeId: number, counts: Record<number, number>) => {
+        const keep = Object.entries(counts).filter(([, n]) => n > 0).map(([loc, n]) => ({ bike_id: bikeId, location_id: Number(loc), units: Math.round(n), updated_at: new Date().toISOString() }));
+        const drop = Object.entries(counts).filter(([, n]) => !(n > 0)).map(([loc]) => Number(loc));
+        if (keep.length) {
+            const { error } = await supabase.from('bike_hub_stock').upsert(keep, { onConflict: 'bike_id,location_id' });
+            if (error) throw new Error(error.message);
+        }
+        if (drop.length) {
+            const { error } = await supabase.from('bike_hub_stock').delete().eq('bike_id', bikeId).in('location_id', drop);
+            if (error) throw new Error(error.message);
+        }
+    },
+
+    /** Units, on rent now and free now for every model at every hub. */
+    getHubAvailability: async (): Promise<import('../types').HubAvailability[]> => {
+        const { data, error } = await supabase.rpc('admin_hub_availability');
+        if (error) throw new Error(error.message);
+        return ((data || []) as any[]).map(r => ({ bikeId: r.bike_id, locationId: r.location_id, units: r.units, onRent: r.on_rent, inRepair: r.in_repair ?? 0, free: r.free }));
+    },
+
+    /** Hand over (started), mark returned (completed) or cancel a booking. Every change is logged in the fleet history. */
+    setBookingStatus: async (bookingRef: string, status: 'started' | 'completed' | 'cancelled', note?: string): Promise<{ refund_due: boolean; from: string; to: string }> => {
+        const { data, error } = await supabase.rpc('admin_set_booking_status', { p_booking_ref: bookingRef, p_status: status, p_note: note || null });
+        if (error) throw new Error(error.message);
+        return data as any;
+    },
+
+    /** Take units of a model at a hub out of service for repair. */
+    openRepair: async (r: { bikeId: number; locationId: number; units: number; reason: string; notes?: string; expectedBack?: string }) => {
+        const { data, error } = await supabase.rpc('admin_open_repair', {
+            p_bike_id: r.bikeId, p_location_id: r.locationId, p_units: r.units, p_reason: r.reason,
+            p_notes: r.notes || null, p_expected_back: r.expectedBack || null,
+        });
+        if (error) throw new Error(error.message);
+        return data as string;
+    },
+
+    /** Mark a repair fixed: its units can be booked again. */
+    closeRepair: async (repairId: string, note?: string) => {
+        const { error } = await supabase.rpc('admin_close_repair', { p_repair_id: repairId, p_note: note || null });
+        if (error) throw new Error(error.message);
+    },
+
+    /** Repairs, open first, newest first. */
+    getRepairs: async (includeFixed = false): Promise<import('../types').BikeRepair[]> => {
+        let q = supabase.from('bike_repairs').select('*').order('opened_at', { ascending: false }).limit(300);
+        if (!includeFixed) q = q.eq('status', 'in_repair');
+        const { data, error } = await q;
+        if (error) throw new Error(error.message);
+        return (data || []) as any;
+    },
+
+    /** Fleet history, newest first. */
+    getFleetEvents: async (f: { from?: string; to?: string; bikeId?: number; locationId?: number; event?: string; limit?: number } = {}): Promise<import('../types').FleetEvent[]> => {
+        let q = supabase.from('fleet_events').select('*').order('at', { ascending: false }).limit(f.limit ?? 1000);
+        if (f.from) q = q.gte('at', f.from);
+        if (f.to) q = q.lte('at', f.to);
+        if (f.bikeId) q = q.eq('bike_id', f.bikeId);
+        if (f.locationId) q = q.eq('location_id', f.locationId);
+        if (f.event) q = q.like('event', `${f.event}%`);
+        const { data, error } = await q;
+        if (error) throw new Error(error.message);
+        return (data || []) as any;
+    },
+
+    /** Active bookings (pending, accepted, started) that have not ended yet. */
+    getUpcomingBookings: async () => {
+        const { data, error } = await supabase
+            .from('bookings')
+            .select('booking_id, bike_id, pickup_location_id, pickup_location, pickup_date, pickup_time, drop_date, drop_time, user_name, user_phone, status, payment_mode')
+            .in('status', ['pending', 'accepted', 'started'])
+            .order('pickup_date', { ascending: true })
+            .order('pickup_time', { ascending: true })
+            .limit(500);
+        if (error) throw new Error(error.message);
+        return data || [];
+    },
+
     getBikeUnits: async () => {
         const { data, error } = await supabase
             .from('bike_units')

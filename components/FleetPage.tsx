@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { type Bike } from '../types';
 import BikeCard from './BikeCard';
+import { useBikeAvailability, slotForGroup } from '../src/hooks/useBikeAvailability';
 import { groupBikesByName } from '../src/utils/bikeUtils';
 
 interface FleetPageProps {
@@ -9,6 +10,7 @@ interface FleetPageProps {
 }
 
 const FleetPage: React.FC<FleetPageProps> = ({ bikes, onSelectBike }) => {
+    const slots = useBikeAvailability(null, bikes); // free right now, all hubs
 
     const bikesByCategory = useMemo(() => {
         const groupedBikes = groupBikesByName(bikes);
@@ -112,7 +114,7 @@ const FleetPage: React.FC<FleetPageProps> = ({ bikes, onSelectBike }) => {
                             </div>
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
                                 {category.bikes.map(bike => (
-                                    <BikeCard key={bike.id} bike={bike} onSelectBike={onSelectBike} />
+                                    <BikeCard key={bike.id} bike={bike} onSelectBike={onSelectBike} slot={slotForGroup(bike, bikes, slots)} />
                                 ))}
                             </div>
                         </section>

@@ -4,6 +4,8 @@
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { validateBookingDocumentRefs } from './secureDocumentRef.ts';
 import { type BikeTariff, type OfferRow, PricingError, type Quote, quoteBooking } from './pricing.ts';
+import { encryptField, fieldKeyFromEnv, isEncryptedField } from './fieldCrypto.ts';
+import { hashSecret, secretHash, TOKEN_TTL_SECONDS } from './emailVerification.ts';
 
 export const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -42,12 +44,45 @@ export function errorResponse(error: unknown, context: string) {
   return json({ error: 'Booking could not be processed. Please try again or contact support.' }, 500);
 }
 
+interface Caller { id: string; email: string | null; emailConfirmed: boolean }
+
 /** The signed-in Supabase user, or null for guests / the anon key. */
-async function callerUserId(supabase: SupabaseClient, req: Request): Promise<string | null> {
+async function caller(supabase: SupabaseClient, req: Request): Promise<Caller | null> {
   const token = req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '');
   if (!token) return null;
   const { data, error } = await supabase.auth.getUser(token);
-  return error || !data?.user ? null : data.user.id;
+  if (error || !data?.user) return null;
+  return { id: data.user.id, email: data.user.email?.toLowerCase() ?? null, emailConfirmed: !!data.user.email_confirmed_at };
+}
+
+/**
+ * Every booking needs an email the customer has proved they own: either a
+ * signed-in account whose email is verified (Google) and matches, or a token
+ * from the email-verify function for this exact email, issued in the last 3 hours.
+ */
+export async function assertVerifiedEmail(supabase: SupabaseClient, who: Caller | null, email: string, token: string) {
+  if (who?.emailConfirmed && who.email === email) return;
+  // Rollout switch: until REQUIRE_EMAIL_VERIFICATION=true is set, bookings from
+  // the previous website version (which sends no token) are still accepted.
+  if ((Deno.env.get('REQUIRE_EMAIL_VERIFICATION') ?? '').trim().toLowerCase() !== 'true') return;
+  if (!token) throw new BookingError('email_unverified', 'Please verify your email address before booking.', 403);
+  const { data, error } = await supabase
+    .from('email_verifications')
+    .select('id')
+    .eq('token_hash', await secretHash(hashSecret(), 'token', token))
+    .eq('email', email)
+    .gte('verified_at', new Date(Date.now() - TOKEN_TTL_SECONDS * 1000).toISOString())
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new BookingError('email_unverified', 'Your email verification has expired or does not match. Please verify your email again.', 403);
+}
+
+/** ID numbers are stored encrypted only (never in plain text). */
+async function sealIdNumber(value: string): Promise<string> {
+  if (!value || isEncryptedField(value)) return value;
+  if (!/[A-Za-z0-9]/.test(value)) return '';
+  return encryptField(value, await fieldKeyFromEnv());
 }
 
 function riderSnapshot(rider: Record<string, unknown>) {
@@ -108,6 +143,43 @@ async function assertCouponUsageLeft(
   if (used >= limit) throw new BookingError('coupon_used', 'You have already used this coupon.');
 }
 
+/** The active pickup hub with this name (case-insensitive), or a customer-safe error. */
+async function resolveHub(supabase: SupabaseClient, name: string): Promise<{ id: number; name: string }> {
+  const { data, error } = await supabase
+    .from('pickup_locations')
+    .select('id,name,status,is_active')
+    .ilike('name', name.replace(/[\\%_]/g, (c) => `\\${c}`));
+  if (error) throw error;
+  const hub = (data ?? []).find((h) => h.is_active !== false && ['active', 'busy', 'live'].includes(String(h.status ?? 'active').toLowerCase()));
+  if (!hub) throw new BookingError('invalid_hub', 'This pickup hub is not accepting bookings. Please choose another hub.');
+  return { id: hub.id, name: hub.name };
+}
+
+const localTs = (date: unknown, time: unknown) => {
+  const d = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(date ?? ''));
+  if (!d) return null;
+  const t = /^(\d{1,2}):(\d{2})/.exec(String(time ?? '')) ?? ['', '00', '00'];
+  return `${d[1]}-${d[2]}-${d[3]} ${t[1].padStart(2, '0')}:${t[2]}:00`;
+};
+
+/** Free units of a model at a hub (null = all hubs) for the booking window. */
+async function freeUnits(
+  supabase: SupabaseClient,
+  bikeId: number,
+  locationId: number | null,
+  w: { pickupDate: unknown; pickupTime: unknown; dropDate: unknown; dropTime: unknown },
+): Promise<number> {
+  const { data, error } = await supabase.rpc('bike_slot', {
+    p_bike_id: bikeId,
+    p_location_id: locationId,
+    p_start: localTs(w.pickupDate, w.pickupTime),
+    p_end: localTs(w.dropDate, w.dropTime),
+  });
+  if (error) throw error;
+  const row = Array.isArray(data) ? data[0] : data;
+  return Number(row?.free ?? 0);
+}
+
 export interface PreparedIntent {
   intentId: string;
   bookingRef: string;
@@ -128,7 +200,10 @@ export async function prepareIntent(
   const city = text(sp.city, 80) || null;
   const pickupLocation = text(sp.pickupLocation, 200) || null;
   const rider = riderSnapshot(body?.user ?? {});
-  const userId = await callerUserId(supabase, req);
+  const who = await caller(supabase, req);
+  const userId = who?.id ?? null;
+  await assertVerifiedEmail(supabase, who, rider.emailId, text(body?.emailToken, 200));
+  rider.idCardNumber = await sealIdNumber(rider.idCardNumber);
 
   const { data: bike, error: bikeError } = await supabase
     .from('bikes')
@@ -137,9 +212,19 @@ export async function prepareIntent(
     .maybeSingle<BikeTariff>();
   if (bikeError) throw bikeError;
   if (!bike) throw new BookingError('invalid_bike', 'This bike is not available.');
-  const available = bike.available_count ?? Math.max(0, (bike.total_stock ?? 1) - (bike.booked_count ?? 0));
-  if (!BOOKABLE.has(String(bike.availability ?? '').toLowerCase()) || available <= 0) {
+  if (!BOOKABLE.has(String(bike.availability ?? '').toLowerCase())) {
     throw new BookingError('no_stock', 'This bike is no longer available for booking.', 409);
+  }
+
+  // Units are counted per pickup hub and only for the booked time window.
+  const hub = pickupLocation ? await resolveHub(supabase, pickupLocation) : null;
+  const free = await freeUnits(supabase, bike.id, hub?.id ?? null, window);
+  if (free <= 0) {
+    throw new BookingError(
+      'no_stock',
+      hub ? `This bike is fully booked at ${hub.name} for the selected time. Please choose another time or hub.` : 'This bike is no longer available for booking.',
+      409,
+    );
   }
 
   const couponCode = text(body?.couponCode, 40);
@@ -160,7 +245,8 @@ export async function prepareIntent(
       rider_email: rider.emailId,
       bike_id: bike.id,
       city,
-      pickup_location: pickupLocation,
+      pickup_location: hub?.name ?? pickupLocation,
+      pickup_location_id: hub?.id ?? null,
       pickup_date: window.pickupDate,
       pickup_time: window.pickupTime,
       drop_date: window.dropDate,

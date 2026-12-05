@@ -98,6 +98,21 @@ export async function updatePassword(newPassword: string) {
     return { success: true };
 }
 
+export async function signInWithGoogle(redirectPath?: string) {
+    const targetPath = redirectPath || (typeof window !== 'undefined' ? window.location.pathname : '/');
+    const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+            redirectTo: `${window.location.origin}${targetPath}`,
+        }
+    });
+
+    if (error) {
+        return { success: false, error: error.message };
+    }
+    return { success: true, data };
+}
+
 export async function updateUserMetadata(metadata: any) {
     const { data, error } = await supabase.auth.updateUser({
         data: metadata
