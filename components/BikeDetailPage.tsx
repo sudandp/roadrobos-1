@@ -1,13 +1,10 @@
-import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import { createPortal } from 'react-dom';
-import { Info, X } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
 import { type Bike, type SearchParams, type PickupLocation } from '../types';
 import { pickupLocations as defaultPickupLocations } from '../constants';
 import BikeCard from './BikeCard';
-import { ChevronLeftIcon, ChevronRightIcon } from './icons/Icons';
+import { ChevronLeftIcon, ChevronRightIcon, ShieldCheckIcon, SupportIcon, CogIcon } from './icons/Icons';
 import Card from './Card';
-import BikeDetailsContent from './BikeDetailsContent';
-import { calculateFare, getDeposit } from '../src/utils/pricing';
+import { calculateFare, getDeposit, getWeekendRate, WEEKEND_SURGE_RATE } from '../src/utils/pricing';
 
 interface BikeDetailPageProps {
     bike: Bike;
@@ -19,7 +16,7 @@ interface BikeDetailPageProps {
     onSelectBike: (bike: Bike) => void;
 }
 
-const ImageCarousel: React.FC<{ images: string[], bikeName: string, onShowInfo: () => void }> = ({ images, bikeName, onShowInfo }) => {
+const ImageCarousel: React.FC<{ images: string[], bikeName: string }> = ({ images, bikeName }) => {
     const [currentIndex, setCurrentIndex] = useState(0);
 
     const prevSlide = () => setCurrentIndex(i => (i === 0 ? images.length - 1 : i - 1));
@@ -32,15 +29,6 @@ const ImageCarousel: React.FC<{ images: string[], bikeName: string, onShowInfo: 
                 alt={`${bikeName} view ${currentIndex + 1}`} 
                 className="w-full h-full object-contain transition-all duration-300 group-hover:scale-105" 
             />
-            <button
-                type="button"
-                onClick={onShowInfo}
-                aria-label={`View ${bikeName} specifications and rates`}
-                title="View specifications and rates"
-                className="absolute top-3 right-3 sm:top-5 sm:right-5 z-10 flex h-11 w-11 items-center justify-center rounded-full border border-[#EAEFF4] bg-white/95 text-primary shadow-md transition-colors hover:bg-primary hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-            >
-                <Info className="h-5 w-5" aria-hidden="true" />
-            </button>
             
             {images.length > 1 && (
                 <>
@@ -71,69 +59,6 @@ const ImageCarousel: React.FC<{ images: string[], bikeName: string, onShowInfo: 
                 </>
             )}
         </div>
-    );
-};
-
-const BikeInfoDialog: React.FC<{ bike: Bike; onClose: () => void }> = ({ bike, onClose }) => {
-    const closeButtonRef = useRef<HTMLButtonElement>(null);
-
-    useEffect(() => {
-        const previousFocus = document.activeElement as HTMLElement | null;
-        const previousOverflow = document.body.style.overflow;
-        document.body.style.overflow = 'hidden';
-        closeButtonRef.current?.focus();
-
-        const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') {
-                event.preventDefault();
-                onClose();
-            } else if (event.key === 'Tab') {
-                // The close button is the only control inside this dialog.
-                event.preventDefault();
-                closeButtonRef.current?.focus();
-            }
-        };
-        document.addEventListener('keydown', handleKeyDown);
-        return () => {
-            document.removeEventListener('keydown', handleKeyDown);
-            document.body.style.overflow = previousOverflow;
-            previousFocus?.focus();
-        };
-    }, [onClose]);
-
-    return createPortal(
-        <div
-            className="fixed inset-0 z-[1000] flex items-center justify-center bg-[#172536]/65 p-3 sm:p-6"
-            onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
-        >
-            <div
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="bike-info-title"
-                className="w-full max-w-4xl max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto rounded-2xl sm:rounded-3xl bg-[#F4F7FB] shadow-2xl"
-            >
-                <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-[#EAEFF4] bg-white px-5 py-4 sm:px-7 sm:py-5">
-                    <div className="min-w-0">
-                        <p className="text-xs font-bold uppercase tracking-wider text-primary">Bike details</p>
-                        <h2 id="bike-info-title" className="text-lg sm:text-2xl font-extrabold text-[#2A3547]">{bike.name}</h2>
-                        <p className="text-xs sm:text-sm text-[#7C8FAC]">Specifications, rates and included support</p>
-                    </div>
-                    <button
-                        ref={closeButtonRef}
-                        type="button"
-                        onClick={onClose}
-                        aria-label="Close bike details"
-                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#F4F7FB] text-[#2A3547] hover:bg-[#EAEFF4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                    >
-                        <X className="h-5 w-5" aria-hidden="true" />
-                    </button>
-                </div>
-                <div className="p-4 sm:p-7">
-                    <BikeDetailsContent bike={bike} />
-                </div>
-            </div>
-        </div>,
-        document.body
     );
 };
 
@@ -361,8 +286,6 @@ const BookingWidget: React.FC<{ bike: Bike, searchParams: SearchParams | null, p
 };
 
 const BikeDetailPage: React.FC<BikeDetailPageProps> = ({ bike, allBikes, searchParams, pickupLocations = defaultPickupLocations, onBack, onBookNow, onSelectBike }) => {
-    const [isInfoOpen, setIsInfoOpen] = useState(false);
-    const closeInfo = useCallback(() => setIsInfoOpen(false), []);
     const similarBikes = useMemo(() => {
         return allBikes.filter(b => b.type === bike.type && b.id !== bike.id).slice(0, 3);
     }, [allBikes, bike]);
@@ -382,7 +305,7 @@ const BikeDetailPage: React.FC<BikeDetailPageProps> = ({ bike, allBikes, searchP
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10">
                     {/* Left Column: Gallery & Specs */}
                     <div className="lg:col-span-8 space-y-8">
-                        <ImageCarousel images={bike.images} bikeName={bike.name} onShowInfo={() => setIsInfoOpen(true)} />
+                        <ImageCarousel images={bike.images} bikeName={bike.name} />
 
                         <div>
                             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 text-primary text-xs font-bold mb-3 border border-primary/20">
@@ -394,6 +317,62 @@ const BikeDetailPage: React.FC<BikeDetailPageProps> = ({ bike, allBikes, searchP
                             </p>
                         </div>
 
+                        {/* Specs & Pricing Cards */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <Card className="p-6">
+                                <div className="flex items-center gap-2.5 mb-4 pb-3 border-b border-[#EAEFF4]">
+                                    <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
+                                        <CogIcon className="w-5 h-5" />
+                                    </div>
+                                    <h3 className="text-sm font-extrabold text-[#2A3547]">Vehicle Specifications</h3>
+                                </div>
+                                <ul className="space-y-3 text-xs">
+                                    <li className="flex justify-between py-1 border-b border-[#EAEFF4]/50"><span className="text-[#7C8FAC]">Displacement / Motor:</span><span className="font-bold text-[#2A3547]">{bike.specs.cc}</span></li>
+                                    <li className="flex justify-between py-1 border-b border-[#EAEFF4]/50"><span className="text-[#7C8FAC]">Transmission:</span><span className="font-bold text-[#2A3547]">{bike.specs.transmission}</span></li>
+                                    <li className="flex justify-between py-1 border-b border-[#EAEFF4]/50"><span className="text-[#7C8FAC]">Fuel / Power:</span><span className="font-bold text-[#2A3547]">{bike.type === 'Electric' ? '100% Electric Battery' : 'Petrol (4-Stroke)'}</span></li>
+                                    <li className="flex justify-between py-1"><span className="text-[#7C8FAC]">Seating Capacity:</span><span className="font-bold text-[#2A3547]">2 Adults</span></li>
+                                </ul>
+                            </Card>
+
+                            <Card className="p-6">
+                                <div className="flex items-center gap-2.5 mb-4 pb-3 border-b border-[#EAEFF4]">
+                                    <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold text-sm">
+                                        ₹
+                                    </div>
+                                    <h3 className="text-sm font-extrabold text-[#2A3547]">Flexible Tariff Rates</h3>
+                                </div>
+                                <ul className="space-y-3 text-xs">
+                                    <li className="flex justify-between py-1 border-b border-[#EAEFF4]/50"><span className="text-[#7C8FAC]">Hourly Rate:</span><span className="font-bold text-emerald-600">₹{bike.price.hour}/hr</span></li>
+                                    <li className="flex justify-between py-1 border-b border-[#EAEFF4]/50"><span className="text-[#7C8FAC]">Daily Rate:</span><span className="font-bold text-[#2A3547]">₹{bike.price.day}/day</span></li>
+                                    <li className="flex justify-between py-1 border-b border-[#EAEFF4]/50"><span className="text-[#7C8FAC]">Weekend (Sat–Sun, +{Math.round(WEEKEND_SURGE_RATE * 100)}%):</span><span className="font-bold text-amber-600">₹{getWeekendRate(bike.price.hour)}/hr · ₹{getWeekendRate(bike.price.day)}/day</span></li>
+                                    <li className="flex justify-between py-1 border-b border-[#EAEFF4]/50"><span className="text-[#7C8FAC]">Monthly Rental:</span><span className="font-bold text-[#2A3547]">₹{bike.price.month}/mo</span></li>
+                                    <li className="flex justify-between py-1"><span className="text-[#7C8FAC]">Security Deposit:</span><span className="font-bold text-indigo-600">₹{getDeposit(bike)} (Refundable)</span></li>
+                                </ul>
+                            </Card>
+                        </div>
+
+                        {/* Trust Assurances */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4">
+                            <div className="p-4 rounded-2xl bg-white border border-[#EAEFF4] flex items-center gap-3.5">
+                                <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                                    <ShieldCheckIcon className="w-5 h-5" />
+                                </div>
+                                <div>
+                                    <h4 className="text-xs font-bold text-[#2A3547]">100% Insured & Verified</h4>
+                                    <p className="text-[11px] text-[#7C8FAC]">Thoroughly inspected before every trip.</p>
+                                </div>
+                            </div>
+
+                            <div className="p-4 rounded-2xl bg-white border border-[#EAEFF4] flex items-center gap-3.5">
+                                <div className="w-10 h-10 rounded-xl bg-cyan-50 text-cyan-600 flex items-center justify-center shrink-0">
+                                    <SupportIcon className="w-5 h-5" />
+                                </div>
+                                <div>
+                                    <h4 className="text-xs font-bold text-[#2A3547]">24/7 Road Assistance</h4>
+                                    <p className="text-[11px] text-[#7C8FAC]">Dedicated roadside dispatch across the city.</p>
+                                </div>
+                            </div>
+                        </div>
                     </div>
 
                     {/* Right Column: Booking Card */}
@@ -417,7 +396,6 @@ const BikeDetailPage: React.FC<BikeDetailPageProps> = ({ bike, allBikes, searchP
                     </div>
                 )}
             </div>
-            {isInfoOpen && <BikeInfoDialog bike={bike} onClose={closeInfo} />}
         </div>
     );
 };

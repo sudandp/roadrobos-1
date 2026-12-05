@@ -65,6 +65,8 @@ function riderSnapshot(rider: Record<string, unknown>) {
     licenseDocumentUrl: rider.licenseDocumentUrl || null,
     localAddressProof: text(rider.localAddressProof, 80) || null,
     localAddressProofDocumentUrl: rider.localAddressProofDocumentUrl || null,
+    permanentAddress: text(rider.permanentAddress, 500) || null,
+    permanentAddressProof: text(rider.permanentAddressProof, 40) || null,
   };
   if (!snapshot.userName) throw new BookingError('invalid_rider', 'Rider name is required.');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(snapshot.emailId)) throw new BookingError('invalid_rider', 'A valid email is required.');

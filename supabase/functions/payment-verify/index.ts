@@ -1,5 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { BookingError, corsHeaders, errorResponse, finalizeIntent, json, serviceClient } from '../_shared/booking.ts';
+import { announceBooking } from '../_shared/notify.ts';
 import { confirmCapturedPayment, RazorpayError, razorpayKeys, verifyHmacSha256 } from '../_shared/razorpay.ts';
 
 // Completes an online booking after Razorpay Checkout returns.
@@ -44,6 +45,8 @@ serve(async (req) => {
     const result = await finalizeIntent(supabase, intent.id, paymentId, intent.amount_paise);
     switch (result.status) {
       case 'completed':
+        announceBooking(result.booking_ref);
+        return json({ success: true, verified: true, bookingId: result.booking_ref, id: result.booking_uuid });
       case 'already_completed':
         return json({ success: true, verified: true, bookingId: result.booking_ref, id: result.booking_uuid });
       case 'no_stock':

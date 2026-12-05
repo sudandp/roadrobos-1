@@ -36,6 +36,8 @@
     "server",
     "supabase",
     "node_modules",
-    "dist"
+    "dist",
+    "dist-upload",
+    "**/*_test.ts"
   ]
 }

@@ -8,6 +8,7 @@ import { supabase } from '../src/supabaseClient'; // Import supabase directly
 import { RAZORPAY_KEY_ID } from '../constants';
 import CameraCapture from './CameraCapture';
 import { type ParsedDocumentData, type OcrDocType } from '../src/utils/ocrEngine';
+import { addressLocality } from '../src/utils/ocrParse';
 
 const DocumentScanner = React.lazy(() => import('./DocumentScanner'));
 const loadOcrEngine = () => import('../src/utils/ocrEngine');
@@ -365,6 +366,17 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
   const [aadhaarBackFile, setAadhaarBackFile] = useState<File | null>(null);
   const [localProofFile, setLocalProofFile] = useState<File | null>(null);
   const [panCardFile, setPanCardFile] = useState<File | null>(null);
+  // A Bangalore address on the Aadhaar doubles as the local address (the Aadhaar is the proof).
+  // Otherwise — or if the customer says they live elsewhere now — a local address and proof are required.
+  const [localAddressDiffers, setLocalAddressDiffers] = useState(false);
+  const aadhaarLocality = (riderInfo.permanentAddressProof || 'Aadhaar Card') === 'Aadhaar Card' && aadhaarFile
+    ? addressLocality(riderInfo.permanentAddress)
+    : 'unknown';
+  const useAadhaarAsLocal = aadhaarLocality === 'bangalore' && !localAddressDiffers;
+  const effectiveLocal = useAadhaarAsLocal
+    ? { address: riderInfo.permanentAddress, proofType: 'Aadhaar Card', proofFile: undefined }
+    : { address: riderInfo.localAddress, proofType: riderInfo.localAddressProof || undefined, proofFile: localProofFile || undefined };
+
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [documentsAcknowledged, setDocumentsAcknowledged] = useState(false);
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
@@ -402,6 +414,7 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
 
 
   const [isProcessing, setIsProcessing] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<'ONLINE' | 'CASH'>('ONLINE');
 
   // Fetch logged-in user on mount
   useEffect(() => {
@@ -523,13 +536,17 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
           autoFilledLocalAddress.current = localAddr;
           setErrors(e => { const { localAddress: _r, ...rest } = e; return rest; });
         }
-        const sizeNote = data.lowResolution ? ' Image is small — a clearer photo will read better.' : '';
+        const sizeNote = data.lowResolution
+          ? ` Image is too small to read (${data.imageSize?.width}×${data.imageSize?.height}) — upload a clearer photo or the PDF.`
+          : '';
+        const outside = !!localAddr && addressLocality(localAddr) === 'outside';
         setOcrState(s => ({
           ...s,
           [slot]: {
-            status: 'done',
+            status: outside ? 'failed' : 'done',
             data,
-            message: canFill ? 'Filled local address — please check.'
+            message: outside ? 'The address on this document is outside Bangalore — please upload a proof of your Bangalore address.'
+              : canFill ? 'Filled local address — please check.'
               : localAddr ? 'Uploaded. Address found — your typed address was kept.'
               : `Uploaded. Address not found — please type it.${sizeNote}`,
           },
@@ -576,8 +593,12 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
         });
       }
       const addressMissing = !updates.permanentAddress && !current.permanentAddress?.trim();
-      const addressHint = !addressMissing ? ''
-        : isBack ? ' Address not found — please type it.'
+      // Tell the customer straight away whether a separate local address proof will be needed
+      const locality = updates.permanentAddress ? addressLocality(updates.permanentAddress) : 'unknown';
+      const addressHint = locality === 'bangalore' ? ' Bangalore address — no local proof needed.'
+        : locality === 'outside' ? ' Address is outside Bangalore — add your local address and proof below.'
+        : !addressMissing ? ''
+        : isBack ? ' Address not found — please type it in Permanent Address.'
         : slot === 'Aadhaar' && !aadhaarBackFile ? ' Add the back side for address.'
         : '';
       const nameHint = !isBack && !updates.userName && !current.userName?.trim()
@@ -698,8 +719,13 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
     if (!riderInfo.contactNumber || !/^\d{10}$/.test(riderInfo.contactNumber)) newErrors.contactNumber = 'A valid 10-digit contact number is required.';
     if (riderInfo.alternateNumber && !/^\d{10}$/.test(riderInfo.alternateNumber)) newErrors.alternateNumber = 'Alternate number must be 10 digits.';
     if (!riderInfo.emailId || !/\S+@\S+\.\S+/.test(riderInfo.emailId)) newErrors.emailId = 'A valid email is required.';
-    if (!riderInfo.localAddress) newErrors.localAddress = 'Local address is required.';
-    if (!riderInfo.permanentAddress) newErrors.permanentAddress = 'Permanent address is required.';
+    if (!riderInfo.permanentAddress?.trim()) newErrors.permanentAddress = 'Permanent address is required.';
+    if (!useAadhaarAsLocal) {
+      if (!riderInfo.localAddress?.trim()) newErrors.localAddress = 'Your current Bangalore address is required.';
+      else if (addressLocality(riderInfo.localAddress) === 'outside') newErrors.localAddress = 'Local address must be in Bangalore (PIN 560xxx).';
+      if (!riderInfo.localAddressProof) newErrors.localAddressProof = 'Select the type of local address proof.';
+      else if (!localProofFile) newErrors.localAddressProofDocument = `Upload your ${riderInfo.localAddressProof} showing your Bangalore address.`;
+    }
 
     // Aadhaar Validation
     if (!riderInfo.aadhaarNumber) {
@@ -761,7 +787,7 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
         aadhaar: await getAadhaarUploadFile(),
         pan: panCardFile || undefined,
         license: bike.type !== 'Electric' ? (drivingLicenceFile || undefined) : undefined,
-        localAddressProof: localProofFile || undefined
+        localAddressProof: effectiveLocal.proofFile
       });
 
       // 3. Map frontend riderInfo to backend expected format  
@@ -771,12 +797,14 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
         emailId: riderInfo.emailId,
         contactNumber: riderInfo.contactNumber,
         altContactNumber: riderInfo.alternateNumber,
-        address: riderInfo.localAddress,
+        address: effectiveLocal.address,
         idCardType: 'Aadhaar Card',
         idCardNumber: riderInfo.aadhaarNumber,
         // Add document URLs
         aadhaarDocumentUrl: documentUrls.aadhaarUrl,
-        localAddressProof: riderInfo.localAddressProof || undefined,
+        localAddressProof: effectiveLocal.proofType,
+        permanentAddress: riderInfo.permanentAddress,
+        permanentAddressProof: riderInfo.permanentAddressProof || 'Aadhaar Card',
         localAddressProofDocumentUrl: documentUrls.localAddressProofUrl,
         panDocumentUrl: documentUrls.panUrl,
         licenseDocumentUrl: documentUrls.licenseUrl
@@ -797,7 +825,7 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
 
       // 3. Initialize Razorpay Checkout
       const options = {
-        key: RAZORPAY_KEY_ID,
+        key: data.key || RAZORPAY_KEY_ID, // same key the server used to create the order
         amount: amount, // Amount in paise
         currency: currency,
         name: 'RoAd RoBos',
@@ -818,6 +846,10 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
                 baseFare: quote.baseFare,
                 platformFee: quote.platformFee,
                 totalPayable: quote.totalPayable,
+                totalFare: quote.totalPayable,
+                quote,
+                couponCode: quote.offerCode || undefined,
+                confirmedAt: new Date().toISOString(),
                 paymentMode: 'ONLINE',
                 paymentStatus: 'PAID',
                 // Use IDs from the final verification response
@@ -865,7 +897,7 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
         aadhaar: await getAadhaarUploadFile(),
         pan: panCardFile || undefined,
         license: bike.type !== 'Electric' ? (drivingLicenceFile || undefined) : undefined,
-        localAddressProof: localProofFile || undefined
+        localAddressProof: effectiveLocal.proofFile
       });
 
       // STEP 2: Map frontend riderInfo to backend expected format
@@ -873,7 +905,7 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
         ...riderInfo,
         userId: (riderInfo as any).userId,
         altContactNumber: riderInfo.alternateNumber,
-        address: riderInfo.localAddress,
+        address: effectiveLocal.address,
         location: searchParams.city || 'Bangalore',
         idCardType: 'Aadhaar Card',
         idCardNumber: riderInfo.aadhaarNumber,
@@ -881,7 +913,9 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
         rentalPeriodCommencementDate: riderInfo.rentalPeriodCommencementDate,
         // Add document URLs
         aadhaarDocumentUrl: documentUrls.aadhaarUrl,
-        localAddressProof: riderInfo.localAddressProof || undefined,
+        localAddressProof: effectiveLocal.proofType,
+        permanentAddress: riderInfo.permanentAddress,
+        permanentAddressProof: riderInfo.permanentAddressProof || 'Aadhaar Card',
         localAddressProofDocumentUrl: documentUrls.localAddressProofUrl,
         panDocumentUrl: documentUrls.panUrl,
         licenseDocumentUrl: documentUrls.licenseUrl
@@ -903,6 +937,10 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
         baseFare: quote.baseFare,
         platformFee: quote.platformFee,
         totalPayable: quote.totalPayable,
+        totalFare: quote.totalPayable,
+        quote,
+        couponCode: quote.offerCode || undefined,
+        confirmedAt: new Date().toISOString(),
         paymentMode: 'CASH',
         paymentStatus: 'PENDING',
         bookingId: data.bookingId,
@@ -1259,59 +1297,14 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label htmlFor="localAddress" className="block text-sm font-medium text-gray-700">Local Address *</label>
-                    <textarea
-                      id="localAddress"
-                      rows={3}
-                      value={riderInfo.localAddress || ''}
-                      onChange={e => handleRiderInfoChange('localAddress', e.target.value)}
-                      className={inputClasses(!!errors.localAddress)}
-                    />
-                    {errors.localAddress && <p className="text-red-500 text-xs mt-1">{errors.localAddress}</p>}
-                  </div>
-                  <div>
-                    <label htmlFor="localAddressProof" className="block text-sm font-medium text-gray-700">Local Address Proof</label>
-                    <select
-                      id="localAddressProof"
-                      value={riderInfo.localAddressProof || ''}
-                      onChange={e => handleRiderInfoChange('localAddressProof', e.target.value)}
-                      className={inputClasses(false)}
-                    >
-                      <option value="">Select proof type</option>
-                      <option value="Aadhaar Card">Aadhaar Card</option>
-                      <option value="Voter ID">Voter ID</option>
-                      <option value="Passport">Passport</option>
-                      <option value="Driving License">Driving License</option>
-                      <option value="Electricity Bill">Electricity Bill</option>
-                      <option value="Rent Agreement">Rent Agreement</option>
-                      <option value="Water Bill">Water Bill</option>
-                    </select>
-                    {riderInfo.localAddressProof && (
-                      <div className="mt-3">
-                        <DocumentUpload
-                          label={`Upload ${riderInfo.localAddressProof}`}
-                          hint="Page showing your Bangalore address"
-                          required={false}
-                          idPrefix="local-proof"
-                          file={localProofFile}
-                          ocr={ocrState.LocalProof}
-                          error={errors.localAddressProofDocument}
-                          onFile={f => handleDocumentFile('LocalProof', f)}
-                        />
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label htmlFor="permanentAddress" className="block text-sm font-medium text-gray-700">Permanent Address *</label>
+                    <label htmlFor="permanentAddress" className="block text-sm font-medium text-gray-700">Permanent Address (as on Aadhaar) *</label>
                     <textarea
                       id="permanentAddress"
                       rows={3}
                       value={riderInfo.permanentAddress || ''}
                       onChange={e => handleRiderInfoChange('permanentAddress', e.target.value)}
                       className={inputClasses(!!errors.permanentAddress)}
+                      placeholder="Filled from the back of your Aadhaar, or type it with the PIN code"
                     />
                     {errors.permanentAddress && <p className="text-red-500 text-xs mt-1">{errors.permanentAddress}</p>}
                   </div>
@@ -1330,6 +1323,91 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
                     </select>
                   </div>
                 </div>
+
+                {useAadhaarAsLocal ? (
+                  <div className="flex flex-wrap items-start justify-between gap-3 p-4 rounded-xl bg-emerald-50 border border-emerald-200" role="status">
+                    <div className="text-sm text-emerald-900">
+                      <p className="font-semibold">✓ Your Aadhaar shows a Bangalore address</p>
+                      <p className="text-emerald-800 mt-0.5">It will be used as your local address. No separate local address proof is needed.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setLocalAddressDiffers(true)}
+                      className="text-sm font-semibold text-primary underline underline-offset-2 hover:text-primary-dark"
+                    >
+                      My current address is different
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {aadhaarLocality === 'outside' && !localAddressDiffers && (
+                      <p className="text-sm p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900" role="status">
+                        Your Aadhaar address is outside Bangalore. Enter your current Bangalore address and upload a document that shows it (rent agreement, electricity bill, etc.).
+                      </p>
+                    )}
+                    {aadhaarLocality === 'unknown' && (
+                      <p className="text-xs text-gray-500">
+                        If the back of your Aadhaar shows a Bangalore address, you won't need a separate local address proof.
+                      </p>
+                    )}
+                    {localAddressDiffers && aadhaarLocality === 'bangalore' && (
+                      <button
+                        type="button"
+                        onClick={() => setLocalAddressDiffers(false)}
+                        className="text-sm font-semibold text-primary underline underline-offset-2"
+                      >
+                        Use my Aadhaar address instead
+                      </button>
+                    )}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <label htmlFor="localAddress" className="block text-sm font-medium text-gray-700">Local Bangalore Address *</label>
+                        <textarea
+                          id="localAddress"
+                          rows={3}
+                          value={riderInfo.localAddress || ''}
+                          onChange={e => handleRiderInfoChange('localAddress', e.target.value)}
+                          className={inputClasses(!!errors.localAddress)}
+                          placeholder="House no., street, area, Bengaluru - 560xxx"
+                        />
+                        {errors.localAddress && <p className="text-red-500 text-xs mt-1">{errors.localAddress}</p>}
+                      </div>
+                      <div>
+                        <label htmlFor="localAddressProof" className="block text-sm font-medium text-gray-700">Local Address Proof *</label>
+                        <select
+                          id="localAddressProof"
+                          value={riderInfo.localAddressProof || ''}
+                          onChange={e => handleRiderInfoChange('localAddressProof', e.target.value)}
+                          className={inputClasses(!!errors.localAddressProof)}
+                        >
+                          <option value="">Select proof type</option>
+                          <option value="Rent Agreement">Rent Agreement</option>
+                          <option value="Electricity Bill">Electricity Bill</option>
+                          <option value="Water Bill">Water Bill</option>
+                          <option value="Gas Bill">Gas Bill</option>
+                          <option value="Voter ID">Voter ID</option>
+                          <option value="Passport">Passport</option>
+                          <option value="Driving License">Driving License</option>
+                        </select>
+                        {errors.localAddressProof && <p className="text-red-500 text-xs mt-1">{errors.localAddressProof}</p>}
+                        {riderInfo.localAddressProof && (
+                          <div className="mt-3">
+                            <DocumentUpload
+                              label={`Upload ${riderInfo.localAddressProof}`}
+                              hint="Page showing your Bangalore address"
+                              required
+                              idPrefix="local-proof"
+                              file={localProofFile}
+                              ocr={ocrState.LocalProof}
+                              error={errors.localAddressProofDocument}
+                              onFile={f => handleDocumentFile('LocalProof', f)}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
@@ -1546,73 +1624,168 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
 
           {
             step === 2 && (
-              <div className="bg-white p-8 rounded-xl shadow-md">
-                <h2 className="text-xl font-heading font-extrabold uppercase tracking-widest mb-2 text-center">Step 3: Complete Payment</h2>
-                <p className="text-gray-600 mb-6 text-center text-sm">Choose your preferred payment method</p>
-
-                <div className="max-w-xl mx-auto space-y-3">
-                  {/* Pay Online Card */}
-                  <button
-                    type="button"
-                    onClick={handleOnlinePayment}
-                    disabled={isProcessing}
-                    className="group w-full bg-secondary text-white p-4 rounded-xl hover:shadow-xl transition-all duration-300 hover:scale-[1.01] active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="bg-white/20 p-2 rounded-lg">
-                          <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
-                          </svg>
-                        </div>
-                        <div className="text-left">
-                          <h3 className="font-bold text-base">Pay Online (Razorpay)</h3>
-                          <p className="text-white/70 text-xs">Secure payment gateway</p>
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <span className="font-bold text-lg">₹{totalPayable.toFixed(2)}</span>
-                      </div>
-                    </div>
-
-                  </button>
-
-                  {/* Pay Cash Card */}
-                  <button
-                    type="button"
-                    onClick={handleCashBooking}
-                    disabled={isProcessing}
-                    className="group w-full bg-white border-2 border-secondary text-secondary p-4 rounded-xl hover:shadow-xl hover:bg-gray-50 transition-all duration-300 hover:scale-[1.01] active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="bg-secondary/10 p-2 rounded-lg">
-                          <svg className="w-5 h-5 text-secondary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
-                          </svg>
-                        </div>
-                        <div className="text-left">
-                          <h3 className="font-bold text-base">Pay Cash </h3>
-                          <p className="text-secondary/70 text-xs">Pay at pickup</p>
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <span className="font-bold text-lg text-gray-900">₹{totalPayable.toFixed(2)}</span>
-                      </div>
-                    </div>
-
-                  </button>
+              <div className="bg-white rounded-3xl border border-[#EAEFF4] shadow-[0_10px_35px_-5px_rgba(0,0,0,0.05)] p-5 sm:p-8 mb-28 sm:mb-0">
+                {/* Header */}
+                <div className="flex items-center gap-3 mb-5 sm:mb-6 pb-4 border-b border-[#EAEFF4]">
+                  <div className="w-8 h-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-black text-sm flex-shrink-0">3</div>
+                  <div className="min-w-0">
+                    <h2 className="text-lg sm:text-xl font-extrabold text-[#2A3547] leading-tight">Complete Payment</h2>
+                    <p className="text-xs sm:text-sm text-[#7C8FAC]">Choose how you would like to pay</p>
+                  </div>
                 </div>
 
-                <div className="mt-6 text-center">
-                  <button onClick={() => setStep(1)} className="text-primary font-semibold hover:underline flex items-center justify-center gap-1 mx-auto">
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                    </svg>
-                    Back to Details
+                <div className="max-w-xl mx-auto">
+                  {/* Compact order summary */}
+                  <div className="flex items-center gap-3 sm:gap-4 p-3 sm:p-4 rounded-2xl bg-[#F8FAFC] border border-[#EAEFF4] mb-5">
+                    <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-white border border-[#EAEFF4] flex items-center justify-center flex-shrink-0 overflow-hidden">
+                      <img src={bike.images[0]} alt={bike.name} className="w-full h-full object-contain p-1" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-extrabold text-[#2A3547] text-sm sm:text-base truncate">{bike.name}</p>
+                      <p className="text-[11px] sm:text-xs text-[#7C8FAC] mt-0.5 leading-snug">
+                        {formatDate(searchParams.pickupDate, searchParams.pickupTime)}
+                        <span className="mx-1">&rarr;</span>
+                        {formatDate(searchParams.dropDate, searchParams.dropTime)}
+                      </p>
+                      {appliedCoupon && (
+                        <p className="text-[11px] font-semibold text-green-700 mt-1">Coupon {appliedCoupon.code} applied &middot; &minus;₹{discount.toFixed(2)}</p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Payment method selector */}
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#7C8FAC] mb-2">Payment method</p>
+                  <div role="radiogroup" aria-label="Payment method" className="space-y-3">
+                    {([
+                      {
+                        id: 'ONLINE' as const,
+                        title: 'Pay Online',
+                        subtitle: 'UPI, cards, net banking & wallets',
+                        badge: 'Instant confirmation',
+                        icon: <CreditCardIcon className="w-5 h-5" />,
+                      },
+                      {
+                        id: 'CASH' as const,
+                        title: 'Pay at Pickup',
+                        subtitle: 'Pay in cash when you collect the bike',
+                        badge: null,
+                        icon: (
+                          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
+                          </svg>
+                        ),
+                      },
+                    ]).map(opt => {
+                      const selected = paymentMethod === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          disabled={isProcessing}
+                          onClick={() => setPaymentMethod(opt.id)}
+                          className={`w-full min-h-[72px] flex items-center gap-3 p-4 rounded-2xl border-2 text-left transition-colors duration-200 touch-manipulation select-none disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${selected ? 'border-primary bg-primary/[0.04]' : 'border-[#EAEFF4] bg-white active:bg-gray-50'}`}
+                        >
+                          <span className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${selected ? 'bg-primary text-white' : 'bg-[#F4F7FB] text-[#5A6A85]'}`}>
+                            {opt.icon}
+                          </span>
+                          <span className="flex-1 min-w-0">
+                            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                              <span className="font-bold text-[15px] text-[#2A3547]">{opt.title}</span>
+                              {opt.badge && (
+                                <span className="text-[10px] font-bold uppercase tracking-wide text-green-700 bg-green-100 px-2 py-0.5 rounded-full">{opt.badge}</span>
+                              )}
+                            </span>
+                            <span className="block text-xs text-[#7C8FAC] mt-0.5">{opt.subtitle}</span>
+                          </span>
+                          <span className={`w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${selected ? 'border-primary' : 'border-gray-300'}`}>
+                            {selected && <span className="w-2.5 h-2.5 rounded-full bg-primary" />}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Price breakdown */}
+                  <div className="mt-5 p-4 rounded-2xl border border-[#EAEFF4] text-sm space-y-2">
+                    <div className="flex justify-between text-[#5A6A85]"><span>Rental fare</span><span>₹{baseTotal.toFixed(2)}</span></div>
+                    {discount > 0 && <div className="flex justify-between text-green-700"><span>Discount</span><span>&minus;₹{discount.toFixed(2)}</span></div>}
+                    <div className="flex justify-between text-[#5A6A85]"><span>Platform fee (2%)</span><span>₹{platformFee.toFixed(2)}</span></div>
+                    <div className="flex justify-between items-baseline pt-2 border-t border-[#EAEFF4]">
+                      <span className="font-bold text-[#2A3547]">{paymentMethod === 'ONLINE' ? 'Total to pay now' : 'Total due at pickup'}</span>
+                      <span className="font-extrabold text-lg text-[#2A3547]">₹{totalPayable.toFixed(2)}</span>
+                    </div>
+                    <p className="text-xs text-[#7C8FAC]">Refundable deposit of ₹{getDeposit(bike)} is collected at pickup.</p>
+                  </div>
+
+                  {/* Desktop / tablet CTA */}
+                  <button
+                    type="button"
+                    onClick={paymentMethod === 'ONLINE' ? handleOnlinePayment : handleCashBooking}
+                    disabled={isProcessing}
+                    className="hidden sm:flex w-full mt-5 items-center justify-center gap-2 bg-primary text-white font-bold py-4 rounded-2xl shadow-md hover:shadow-lg hover:bg-opacity-95 active:scale-[0.99] transition-all disabled:opacity-70 disabled:cursor-wait"
+                  >
+                    {isProcessing ? (
+                      <>
+                        <span className="w-5 h-5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                        Processing&hellip;
+                      </>
+                    ) : paymentMethod === 'ONLINE' ? (
+                      <>Pay ₹{totalPayable.toFixed(2)} securely <ArrowRightIcon className="w-5 h-5" /></>
+                    ) : (
+                      <>Confirm booking <ArrowRightIcon className="w-5 h-5" /></>
+                    )}
                   </button>
+
+                  <div className="flex items-center justify-center gap-1.5 mt-4 text-[11px] text-[#7C8FAC]">
+                    <ShieldCheckIcon className="w-4 h-4 text-green-600" />
+                    <span>Online payments secured by Razorpay</span>
+                  </div>
+
+                  <div className="mt-4 text-center">
+                    <button
+                      type="button"
+                      onClick={() => setStep(1)}
+                      disabled={isProcessing}
+                      className="inline-flex items-center gap-1 text-primary font-semibold text-sm py-2 px-3 rounded-lg hover:bg-primary/5 disabled:opacity-50"
+                    >
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+                      </svg>
+                      Back to Details
+                    </button>
+                  </div>
+                </div>
+
+                {/* Mobile sticky pay bar (Android / iOS) */}
+                <div
+                  className="sm:hidden fixed inset-x-0 bottom-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#EAEFF4] shadow-[0_-8px_24px_-8px_rgba(0,0,0,0.12)] px-4 pt-3"
+                  style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="flex-shrink-0">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-[#7C8FAC]">{paymentMethod === 'ONLINE' ? 'Pay now' : 'Due at pickup'}</p>
+                      <p className="text-lg font-extrabold text-[#2A3547] leading-tight">₹{totalPayable.toFixed(2)}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={paymentMethod === 'ONLINE' ? handleOnlinePayment : handleCashBooking}
+                      disabled={isProcessing}
+                      className="flex-1 min-h-[52px] flex items-center justify-center gap-2 bg-primary text-white font-bold text-[15px] rounded-2xl shadow-md active:scale-[0.98] transition-transform touch-manipulation disabled:opacity-70"
+                    >
+                      {isProcessing ? (
+                        <>
+                          <span className="w-5 h-5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                          Processing&hellip;
+                        </>
+                      ) : paymentMethod === 'ONLINE' ? (
+                        <>Pay securely <ArrowRightIcon className="w-5 h-5" /></>
+                      ) : (
+                        <>Confirm booking <ArrowRightIcon className="w-5 h-5" /></>
+                      )}
+                    </button>
+                  </div>
                 </div>
               </div>
             )

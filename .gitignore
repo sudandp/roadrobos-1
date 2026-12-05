@@ -33,3 +33,8 @@ keys.json
 # Local Supabase deployment staging
 /.supabase-deploy-temp/
 /.supabase-encryption-deploy/
+
+# Local cPanel build output
+dist-upload/
+.env.*
+!.env.example

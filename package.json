@@ -7,13 +7,14 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "test:edge": "deno test supabase/functions/_shared/ supabase/functions/secure-document/crypto_test.ts",
+    "test:edge": "deno test --allow-net=127.0.0.1 supabase/functions/_shared/ supabase/functions/secure-document/crypto_test.ts",
     "preview": "vite preview",
     "server": "node server/index.cjs",
     "supabase:dev": "npx supabase start",
     "supabase:stop": "npx supabase stop",
     "supabase:status": "npx supabase status",
-    "supabase:gen-types": "npx supabase gen types typescript --local > src/types/supabase.ts"
+    "supabase:gen-types": "npx supabase gen types typescript --local > src/types/supabase.ts",
+    "test:ocr": "deno test src/utils/ocrParse_test.ts"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.0",

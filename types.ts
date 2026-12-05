@@ -150,6 +150,17 @@ export interface BookingDetails {
   paymentStatus: 'PENDING' | 'PAID' | 'FAILED';
   transactionId?: string;
   couponCode?: string;
+  /** Server-side price breakup returned by the booking function (source of truth). */
+  quote?: {
+    baseFare: number;
+    weekendSurcharge: number;
+    discount: number;
+    platformFee: number;
+    totalPayable: number;
+    offerCode: string | null;
+  };
+  /** When the booking was confirmed (ISO time). */
+  confirmedAt?: string;
 }
 
 export interface Offer {

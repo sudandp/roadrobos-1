@@ -1,15 +1,20 @@
 import React, { useState } from 'react';
 import { type BookingDetails, type Review } from '../types';
 import { CheckCircleIcon, StarIcon, DocumentDownloadIcon } from './icons/Icons';
+import { receiptAmounts } from '../src/utils/bookingReceipt';
 
 interface ConfirmationPageProps {
     bookingDetails: BookingDetails;
     onBookAnother: () => void;
     onReviewSubmit: (review: Omit<Review, 'id' | 'status'>) => void;
+    contactEmail?: string;
+    contactPhone?: string;
 }
 
-const ConfirmationPage: React.FC<ConfirmationPageProps> = ({ bookingDetails, onBookAnother, onReviewSubmit }) => {
-    const { bookingId, bike, searchParams, user, totalFare, transactionId } = bookingDetails;
+const ConfirmationPage: React.FC<ConfirmationPageProps> = ({ bookingDetails, onBookAnother, onReviewSubmit, contactEmail, contactPhone }) => {
+    const { bookingId, bike, searchParams, user, transactionId } = bookingDetails;
+    const amounts = receiptAmounts(bookingDetails);
+    const inr = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
     const [rating, setRating] = useState(0);
     const [hoverRating, setHoverRating] = useState(0);
@@ -41,62 +46,14 @@ const ConfirmationPage: React.FC<ConfirmationPageProps> = ({ bookingDetails, onB
     };
 
     const handleDownloadReceipt = async () => {
-        const { jsPDF } = await import('jspdf');
-        const { default: autoTable } = await import('jspdf-autotable');
-
-        const doc = new jsPDF();
-
-        doc.setFontSize(22);
-        doc.setFont('helvetica', 'bold');
-        doc.text("RoAd RoBo's", 14, 22);
-
-        doc.setFontSize(16);
-        doc.setFont('helvetica', 'normal');
-        doc.text('Payment Receipt', 14, 32);
-
-        doc.setFontSize(10);
-        doc.text(`Date: ${new Date().toLocaleDateString()}`, 196, 22, { align: 'right' });
-        doc.text(`Receipt for Booking #${bookingId}`, 196, 32, { align: 'right' });
-
-        autoTable(doc, {
-            startY: 45,
-            head: [['Description', 'Details']],
-            body: [
-                ['Booking ID', bookingId],
-                ['Transaction ID', transactionId || 'N/A'],
-                ['Rider Name', user.userName],
-                ['Bike Model', bike.name],
-                ['Pickup', formatDate(searchParams.pickupDate, searchParams.pickupTime)],
-                ['Drop-off', formatDate(searchParams.dropDate, searchParams.dropTime)],
-            ],
-            theme: 'striped',
-            headStyles: { fillColor: [8, 76, 62] },
-        });
-
-        const finalY = (doc as any).lastAutoTable.finalY;
-
-        autoTable(doc, {
-            startY: finalY + 10,
-            head: [['Fare Breakdown', 'Amount']],
-            body: [
-                ['Total Payable', `INR ${totalFare.toFixed(2)}`],
-                ['Payment Method', bookingDetails.paymentMode === 'CASH' ? 'Cash at Pickup' : 'Online Payment'],
-                ['Payment Status', bookingDetails.paymentStatus.charAt(0).toUpperCase() + bookingDetails.paymentStatus.slice(1).toLowerCase()],
-            ],
-            theme: 'grid',
-            headStyles: { fillColor: [8, 76, 62] },
-        });
-
-        doc.setFontSize(10);
-        doc.text('Thank you for riding with RoAd RoBo\'s!', 14, (doc as any).lastAutoTable.finalY + 20);
-
-        doc.save(`receipt-${bookingId}.pdf`);
+        const { downloadBookingReceipt } = await import('../src/utils/bookingReceipt');
+        await downloadBookingReceipt(bookingDetails, { email: contactEmail, phone: contactPhone });
     };
 
     const handleShare = async () => {
         const shareData = {
             title: 'Booking Confirmed! 🏍️',
-            text: `Booking Confirmed! 🏍️\nBooking ID: ${bookingId}\nBike: ${bike.name}\nPickup: ${formatDate(searchParams.pickupDate, searchParams.pickupTime)}\nDrop-off: ${formatDate(searchParams.dropDate, searchParams.dropTime)}\nAmount Paid: ₹${totalFare.toFixed(2)}\n\nRide with RoAd RoBo's!`,
+            text: `Booking Confirmed! 🏍️\nBooking ID: ${bookingId}\nBike: ${bike.name}\nPickup: ${formatDate(searchParams.pickupDate, searchParams.pickupTime)}\nDrop-off: ${formatDate(searchParams.dropDate, searchParams.dropTime)}\n${amounts.due > 0 ? `Amount due at pickup: ${inr(amounts.total)}` : `Amount paid: ${inr(amounts.paid)}`}\n\nRide with RoAd RoBo's!`,
             url: window.location.origin
         };
 
@@ -160,6 +117,13 @@ const ConfirmationPage: React.FC<ConfirmationPageProps> = ({ bookingDetails, onB
                                 </div>
                                 <div>
                                     <h4 className="text-lg font-bold mt-4 mb-2">Payment Details</h4>
+                                    <div className="space-y-1.5 mb-3 pb-3 border-b border-gray-100 text-sm">
+                                        <div className="flex justify-between"><span className="text-gray-500">Base rental fare</span><span className="text-gray-900">{inr(amounts.baseFare)}</span></div>
+                                        {amounts.weekendSurcharge > 0 && <div className="flex justify-between"><span className="text-gray-500">Weekend surcharge</span><span className="text-gray-900">{inr(amounts.weekendSurcharge)}</span></div>}
+                                        {amounts.discount > 0 && <div className="flex justify-between"><span className="text-gray-500">Discount{amounts.offerCode ? ` (${amounts.offerCode})` : ''}</span><span className="text-green-700">- {inr(amounts.discount)}</span></div>}
+                                        <div className="flex justify-between"><span className="text-gray-500">Platform fee</span><span className="text-gray-900">{amounts.platformFee > 0 ? inr(amounts.platformFee) : 'Waived'}</span></div>
+                                        <div className="flex justify-between font-semibold pt-1"><span className="text-gray-700">Total</span><span className="text-gray-900">{inr(amounts.total)}</span></div>
+                                    </div>
                                     <div className="space-y-2">
                                         {bookingDetails.paymentMode === 'CASH' ? (
                                             <>
@@ -174,7 +138,7 @@ const ConfirmationPage: React.FC<ConfirmationPageProps> = ({ bookingDetails, onB
                                                 </div>
                                                 <div className="flex justify-between items-center">
                                                     <span className="text-sm text-gray-500 font-medium">Amount Payable</span>
-                                                    <span className="font-bold text-primary text-lg">₹{bookingDetails.totalPayable?.toFixed(2) || totalFare.toFixed(2)}</span>
+                                                    <span className="font-bold text-primary text-lg">{inr(amounts.total)}</span>
                                                 </div>
                                                 <div className="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-lg">
                                                     <p className="text-xs text-amber-800 font-medium flex items-start gap-2">
@@ -198,7 +162,7 @@ const ConfirmationPage: React.FC<ConfirmationPageProps> = ({ bookingDetails, onB
                                                 </div>
                                                 <div className="flex justify-between items-center">
                                                     <span className="text-sm text-gray-500 font-medium">Total Paid</span>
-                                                    <span className="font-bold text-primary">₹{bookingDetails.totalPayable?.toFixed(2) || totalFare.toFixed(2)}</span>
+                                                    <span className="font-bold text-primary">{inr(amounts.paid)}</span>
                                                 </div>
                                                 <div className="flex justify-between items-center">
                                                     <span className="text-sm text-gray-500 font-medium">Transaction ID</span>

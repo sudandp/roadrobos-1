@@ -13,8 +13,9 @@ import {
     PageHeader, Panel, PanelHeader, StatCard, Badge, Avatar, EmptyState, Spinner, Stars, Button, IconButton, Segmented, Field, Modal,
     table, inputCls, textareaCls, formatINR, formatDate, type Tone,
     RupeeGlyph, CalendarGlyph, BoltGlyph, BikeGlyph, ClockGlyph, ChartGlyph, PinGlyph, UsersGlyph, ChatGlyph, StarGlyph, BriefcaseGlyph,
-    TagGlyph, RefreshGlyph, PlusGlyph, ArrowRightGlyph, CheckGlyph,
+    TagGlyph, RefreshGlyph, PlusGlyph, ArrowRightGlyph, CheckGlyph, BellGlyph,
 } from './admin/ui';
+import { useNewBookingAlerts } from './admin/useNewBookingAlerts';
 import { isPaidStatus, normaliseBooking, bookingWindow, type AdminBooking } from './admin/bookingUtils';
 
 interface AdminDashboardProps {
@@ -94,10 +95,18 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [lastSynced, setLastSynced] = useState<Date | null>(null);
     const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+    const [isBellOpen, setIsBellOpen] = useState(false);
+    const bookingAlerts = useNewBookingAlerts(() => { bookingAlerts.acknowledge(); setActivePanel('bookings'); setIsSidebarOpen(false); });
+    const { markSeen: markBookingsSeen } = bookingAlerts;
 
     useEffect(() => {
         localStorage.setItem('adminActivePanel', activePanel);
     }, [activePanel]);
+
+    // Looking at the Bookings page counts as having seen the new bookings.
+    useEffect(() => {
+        if (activePanel === 'bookings' && bookingAlerts.unseen.length > 0) markBookingsSeen();
+    }, [activePanel, bookingAlerts.unseen.length, markBookingsSeen]);
 
     const refreshData = async () => {
         setIsRefreshing(true);
@@ -161,6 +170,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
     }, []);
 
     const badgeCounts: Partial<Record<AdminPanel, number>> = {
+        bookings: bookingAlerts.unseen.length,
         enquiries: enquiries.filter(e => e.status === 'New').length,
         reviews: reviews.filter(r => r.status === 'Pending').length,
         applications: applications.filter(a => a.status === 'New').length,
@@ -333,6 +343,47 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
                         <IconButton label="Refresh data" onClick={refreshData} disabled={isRefreshing}>
                             <span className={isRefreshing ? 'animate-spin' : ''}><RefreshGlyph /></span>
                         </IconButton>
+                        <div className="relative">
+                            <button
+                                onClick={() => setIsBellOpen(o => !o)}
+                                title={bookingAlerts.unseen.length ? `${bookingAlerts.unseen.length} new bookings` : 'Booking alerts'}
+                                aria-label="Booking alerts"
+                                aria-haspopup="dialog"
+                                aria-expanded={isBellOpen}
+                                className="relative inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:text-brand hover:bg-brand/[0.07] transition-colors"
+                            >
+                                <BellGlyph />
+                                {bookingAlerts.unseen.length > 0 && <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">{bookingAlerts.unseen.length}</span>}
+                            </button>
+                            {isBellOpen && (
+                                <>
+                                    <div className="fixed inset-0 z-10" onClick={() => setIsBellOpen(false)} />
+                                    <div role="dialog" aria-label="New bookings" className="absolute right-0 mt-2 w-80 z-20 bg-white rounded-xl border border-slate-200 shadow-lg">
+                                        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">
+                                            <p className="text-[13px] font-semibold text-slate-900">New bookings</p>
+                                            {bookingAlerts.unseen.length > 0 && <button onClick={markBookingsSeen} className="text-xs font-medium text-brand hover:underline">Mark all seen</button>}
+                                        </div>
+                                        <div className="max-h-80 overflow-y-auto">
+                                            {bookingAlerts.unseen.length === 0
+                                                ? <p className="px-4 py-6 text-center text-xs text-slate-500">No new bookings since you last checked.</p>
+                                                : bookingAlerts.unseen.map(b => (
+                                                    <button key={b.bookingId} onClick={() => { setIsBellOpen(false); setActivePanel('bookings'); }} className="w-full text-left px-4 py-2.5 hover:bg-slate-50 border-b border-slate-50 last:border-0">
+                                                        <p className="text-[13px] font-semibold text-slate-900 truncate">{b.bike} · {formatINR(b.amount)}</p>
+                                                        <p className="text-xs text-slate-500 truncate">{b.customer} · pickup {b.pickup} · {b.paymentMode === 'ONLINE' ? 'Paid' : 'Cash'}</p>
+                                                    </button>
+                                                ))}
+                                        </div>
+                                        <div className="px-4 py-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
+                                            {bookingAlerts.permission === 'default' && <button onClick={bookingAlerts.enableDesktopAlerts} className="text-xs font-medium text-brand hover:underline">Enable desktop alerts</button>}
+                                            {bookingAlerts.permission === 'granted' && <span className="text-xs text-emerald-600">Desktop alerts on</span>}
+                                            {bookingAlerts.permission === 'denied' && <span className="text-xs text-slate-500">Desktop alerts blocked in browser settings</span>}
+                                            {bookingAlerts.permission === 'unsupported' && <span className="text-xs text-slate-500">Sound and pop-up alerts on</span>}
+                                            <button onClick={bookingAlerts.testSound} className="text-xs font-medium text-slate-500 hover:text-slate-800">Test sound</button>
+                                        </div>
+                                    </div>
+                                </>
+                            )}
+                        </div>
                         <button
                             onClick={() => setActivePanel('enquiries')}
                             title={newEnquiries ? `${newEnquiries} new enquiries` : 'Enquiries'}
@@ -377,6 +428,42 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
                 <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 lg:py-8 w-full max-w-[1600px] mx-auto">
                     {renderPanel()}
                 </main>
+
+                {/* Live "booking received" alarm: rings until acknowledged */}
+                {bookingAlerts.pending.length > 0 && (
+                    <div className="fixed bottom-4 right-4 z-[70] w-[calc(100%-2rem)] max-w-sm" role="alertdialog" aria-live="assertive" aria-label="New booking alert">
+                        <div className="bg-white rounded-2xl border-2 border-emerald-500 shadow-2xl overflow-hidden">
+                            <div className="flex items-center gap-3 px-4 py-3 bg-emerald-600 text-white">
+                                <span className="relative flex w-9 h-9 shrink-0 items-center justify-center rounded-full bg-white/15">
+                                    <span className="absolute inline-flex h-full w-full rounded-full bg-white/40 animate-ping" />
+                                    <span className="relative"><BellGlyph /></span>
+                                </span>
+                                <div className="min-w-0">
+                                    <p className="text-sm font-bold leading-tight">{bookingAlerts.pending.length === 1 ? 'New booking received' : `${bookingAlerts.pending.length} new bookings received`}</p>
+                                    <p className="text-[11px] text-emerald-50 leading-tight">Alarm keeps ringing until acknowledged</p>
+                                </div>
+                            </div>
+                            <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
+                                {bookingAlerts.pending.map(b => (
+                                    <div key={b.bookingId} className="px-4 py-2.5">
+                                        <p className="text-[13px] font-semibold text-slate-900 truncate">{b.bike} · {formatINR(b.amount)} {b.paymentMode === 'ONLINE' ? 'paid' : 'cash'}</p>
+                                        <p className="text-xs text-slate-500 truncate">{b.customer} · pickup {b.pickup}</p>
+                                        <p className="text-[11px] font-mono text-slate-400 truncate">{b.bookingId}</p>
+                                    </div>
+                                ))}
+                            </div>
+                            {bookingAlerts.soundBlocked && (
+                                <button onClick={bookingAlerts.testSound} className="w-full px-4 py-2 text-xs font-medium text-amber-800 bg-amber-50 border-t border-amber-200 hover:bg-amber-100">
+                                    Browser blocked the alarm sound. Tap here to turn sound on.
+                                </button>
+                            )}
+                            <div className="flex gap-2 p-3 border-t border-slate-100">
+                                <button onClick={() => bookingAlerts.acknowledge()} className="flex-1 h-10 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700">Acknowledge</button>
+                                <button onClick={() => { bookingAlerts.acknowledge(); setActivePanel('bookings'); }} className="flex-1 h-10 rounded-xl border border-slate-200 text-slate-700 text-sm font-semibold hover:bg-slate-50">View bookings</button>
+                            </div>
+                        </div>
+                    </div>
+                )}
             </div>
         </div>
     );

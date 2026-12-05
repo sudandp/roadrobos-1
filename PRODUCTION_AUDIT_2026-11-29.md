@@ -42,7 +42,13 @@ The phases run in order: do not go live until Phase 1 and Phase 2 are both done.
 
 **Check:** Razorpay sandbox tests for success, failure, tampered amount, replay, and concurrent last-unit booking. **Target:** Payments 1 → 8, Backend 4 → 6.
 
-**Status (29 Nov 2026): code complete for 1.1–1.6, not deployed.**
+**Status (5 Dec 2026): backend deployed live with the production Razorpay keys; frontend built (`roadrobos-trusted-payments-frontend.zip`) and awaiting cPanel upload.**
+
+- Live: migrations `20261129001100` and `20261129001200` (applied singly and recorded with `migration repair`); functions `create-booking`, `create-booking-cash`, `payment-verify`, `payment-order` (410), and `razorpay-webhook`.
+- Live checks passed: a request with `totalPayable: 1` produced a ₹459.00 Razorpay order (₹450 day rate + 2%); an expired coupon was rejected; a bad signature returned 400; `payment-order` returned 410; a real cash booking succeeded, raised stock 0/1 → 1/1, and was then deleted (stock back to 0/1). The availability label now flips to `Booked` at zero stock and back when freed.
+- Still open: no real online payment has been made through the new flow. Make one small live payment after the frontend upload and refund it from the Razorpay dashboard. The webhook returns 503 until `RAZORPAY_WEBHOOK_SECRET` is set and the webhook is registered. The live keys in use are the ones in Git history (Phase 0 rotation still required).
+
+The original pre-deployment notes follow.
 
 - Migration `20261129001100_trusted_online_booking.sql` adds `booking_intents` (price is immutable once inserted), unique Razorpay payment IDs, the atomic `finalize_booking_intent()`, and the `bookings → bikes.booked_count` trigger that was never applied live. It was dry-run against the live database inside a transaction that was rolled back: wrong amount rejected; retry idempotent; second payment flagged; payment-ID reuse rejected; price edit blocked; cash booking works; last-unit sale after payment returns `no_stock` and marks the intent `needs_refund`; cancellation releases stock; `anon`/`authenticated` cannot execute the function or read intents.
 - The dry run exposed two **live defects that block every booking today**: the live `bookings` table has `NOT NULL` on `user_id`, `pickup_location`, and `drop_location` (left over from an older schema), and the old `payment-verify` wrote `confirmed`/`paid`, which the live `booking_status`/`payment_status` enums reject. Customers could be charged with no booking created. The migration relaxes those three constraints, and the new code uses `accepted`/`completed`.

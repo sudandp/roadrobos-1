@@ -1,5 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { finalizeIntent, serviceClient } from '../_shared/booking.ts';
+import { announceBooking } from '../_shared/notify.ts';
 import { verifyHmacSha256 } from '../_shared/razorpay.ts';
 
 // Razorpay webhook (configure in Dashboard → Webhooks with event `payment.captured`).
@@ -47,7 +48,8 @@ serve(async (req) => {
     }
 
     const result = await finalizeIntent(supabase, intent.id, payment.id, intent.amount_paise);
-    if (result.status !== 'completed' && result.status !== 'already_completed') {
+    if (result.status === 'completed') announceBooking(result.booking_ref);
+    else if (result.status !== 'already_completed') {
       console.error('Webhook finalize needs attention:', result.status, result.booking_ref);
     }
     return ok({ status: result.status });

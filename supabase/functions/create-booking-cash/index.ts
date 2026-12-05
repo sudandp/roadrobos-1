@@ -9,6 +9,7 @@ import {
   publicQuote,
   serviceClient,
 } from '../_shared/booking.ts';
+import { announceBooking } from '../_shared/notify.ts';
 
 // Cash-at-pickup booking. The amount due is calculated on the server; the
 // booking and rider rows are written in one transaction with a stock check.
@@ -32,6 +33,7 @@ serve(async (req) => {
       throw error;
     }
 
+    if (result.status === 'completed') announceBooking(result.booking_ref ?? bookingRef);
     return json({ success: true, bookingId: result.booking_ref ?? bookingRef, id: result.booking_uuid, quote: publicQuote(quote) });
   } catch (error) {
     return errorResponse(error, 'Create cash booking');
