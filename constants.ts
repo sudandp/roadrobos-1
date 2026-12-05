@@ -435,36 +435,8 @@ export const adminRoles: { [key: string]: Role } = {
   supportStaff: { id: 'staff', name: 'Support Staff', permissions: ['view_bookings'] },
 };
 
-export const initialAdminUsers: AdminUser[] = [
-  {
-    id: 'u1',
-    name: 'Admin User',
-    email: 'admin@roadrobos.com',
-    passwordHash: 'admin123', // This is for prototype only. Use a proper hash in production.
-    role: adminRoles.superAdmin,
-  },
-  {
-    id: 'u2',
-    name: 'Content Editor',
-    email: 'editor@roadrobos.com',
-    passwordHash: 'editor123',
-    role: adminRoles.contentEditor,
-  },
-  {
-    id: 'u_gm',
-    name: 'General Manager',
-    email: 'general@roadrobos.com',
-    passwordHash: 'Roadrobos@1610',
-    role: adminRoles.generalManager,
-  },
-  {
-    id: 'u_sm',
-    name: 'Service Manager',
-    email: 'service@roadrobos.com',
-    passwordHash: 'Roadrobos@1610',
-    role: adminRoles.serviceManager,
-  },
-];
+// Staff accounts live only in Supabase (admin_users). Nothing is built in.
+export const initialAdminUsers: AdminUser[] = [];
 
 export const initialEmployees: Employee[] = [
   { id: 'e1', name: 'Rohan Sharma', email: 'rohan.s@roadrobos.com', role: 'Operations', status: 'Active' },

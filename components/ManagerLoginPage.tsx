@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { type AdminUser } from '../types';
-import { KeyIcon } from './icons/Icons';
-import { signIn } from '../src/auth';
-import { requirePortalRole } from '../src/adminAccess';
+import type { User } from '@supabase/supabase-js';
+import type { PortalRole } from '../src/adminAccess';
+import PortalGoogleSignIn from './PortalGoogleSignIn';
 import { bikeImages } from '../src/assets/bikeImports';
 
 interface ManagerLoginPageProps {
@@ -46,13 +46,7 @@ const ManagerLoginPage: React.FC<ManagerLoginPageProps> = ({
   onBackToHome,
   onGoToAdminLogin
 }) => {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [selectedRole, setSelectedRole] = useState<'General Manager' | 'Service Manager'>('General Manager');
-  const [rememberMe, setRememberMe] = useState(true);
-  const [error, setError] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
   const [currentBikeIdx, setCurrentBikeIdx] = useState(0);
 
   const isGeneralManager = selectedRole === 'General Manager';
@@ -66,47 +60,17 @@ const ManagerLoginPage: React.FC<ManagerLoginPageProps> = ({
     setCurrentBikeIdx((prev) => (prev - 1 + showcaseBikes.length) % showcaseBikes.length);
   };
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsLoading(true);
-    setError('');
-
-    try {
-      const result = await signIn(email.trim(), password);
-
-      if (result.success && result.user) {
-        const allowedRoles = isGeneralManager
-          ? ['generalmanager'] as const
-          : ['servicemanager', 'service_manager'] as const;
-        const portalRole = await requirePortalRole(result.user.id, allowedRoles);
-        if (!portalRole) {
-          setError(`This account does not have ${selectedRole} access.`);
-          return;
-        }
-        const managerUser: AdminUser = {
-          id: result.user.id,
-          name:
-            (result.user as any).name ||
-            (result.user as any).user_metadata?.name ||
-            (isGeneralManager ? 'General Manager' : 'Service Manager'),
-          email: result.user.email || '',
-          role: {
-            id: isGeneralManager ? 'generalmanager' : 'servicemanager',
-            name: selectedRole,
-            permissions: []
-          },
-          passwordHash: ''
-        };
-        onLoginSuccess(managerUser);
-      } else {
-        setError(result.error || 'Invalid manager credentials. Please verify and try again.');
-      }
-    } catch (err) {
-      setError('An error occurred during authentication.');
-      console.error(err);
-    } finally {
-      setIsLoading(false);
-    }
+  // The role comes from admin_users on the server; the switch above only sets the look.
+  const handleSignedIn = (user: User, role: PortalRole) => {
+    const general = role === 'generalmanager';
+    const managerUser: AdminUser = {
+      id: user.id,
+      name: user.user_metadata?.full_name || user.user_metadata?.name || (general ? 'General Manager' : 'Service Manager'),
+      email: user.email || '',
+      role: { id: general ? 'generalmanager' : 'servicemanager', name: general ? 'General Manager' : 'Service Manager', permissions: [] },
+      passwordHash: '',
+    };
+    onLoginSuccess(managerUser);
   };
 
   return (
@@ -164,7 +128,7 @@ const ManagerLoginPage: React.FC<ManagerLoginPageProps> = ({
                   Welcome Back!
                 </h1>
                 <p className="text-xs text-slate-500 font-medium mt-1">
-                  Please Log in to your {selectedRole} portal.
+                  Sign in with your staff Google account.
                 </p>
               </div>
 
@@ -197,127 +161,19 @@ const ManagerLoginPage: React.FC<ManagerLoginPageProps> = ({
                 </button>
               </div>
 
-              {/* Error Alert */}
-              {error && (
-                <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold rounded-xl p-3 mb-4 flex items-start gap-2">
-                  <svg className="w-4 h-4 text-rose-500 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                  <span>{error}</span>
-                </div>
-              )}
-
-              {/* Form */}
-              <form onSubmit={handleLogin} noValidate className="space-y-3.5">
-                {/* Email Address */}
-                <div>
-                  <div className="border border-slate-300 focus-within:border-emerald-600 focus-within:ring-1 focus-within:ring-emerald-600 rounded-xl px-3.5 py-2 transition-all bg-white">
-                    <label htmlFor="manager-email" className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      Email Address
-                    </label>
-                    <input
-                      type="email"
-                      id="manager-email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder={isGeneralManager ? 'general@roadrobos.com' : 'service@roadrobos.com'}
-                      className="w-full bg-transparent text-xs sm:text-sm font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none mt-0.5"
-                      required
-                    />
-                  </div>
-                </div>
-
-                {/* Password */}
-                <div>
-                  <div className="border border-slate-300 focus-within:border-emerald-600 focus-within:ring-1 focus-within:ring-emerald-600 rounded-xl px-3.5 py-2 transition-all bg-white relative">
-                    <label htmlFor="manager-password" className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      Password
-                    </label>
-                    <div className="flex items-center justify-between mt-0.5">
-                      <input
-                        type={showPassword ? 'text' : 'password'}
-                        id="manager-password"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="••••••••••••"
-                        className="w-full bg-transparent text-xs sm:text-sm font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none pr-8"
-                        required
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="text-slate-400 hover:text-slate-700 transition-colors p-0.5"
-                        aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      >
-                        {showPassword ? (
-                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18" />
-                          </svg>
-                        ) : (
-                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                          </svg>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Options Row */}
-                <div className="flex items-center justify-between text-xs pt-0.5">
-                  <label className="flex items-center gap-2 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={rememberMe}
-                      onChange={(e) => setRememberMe(e.target.checked)}
-                      className="w-3.5 h-3.5 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
-                    />
-                    <span className="text-slate-500 font-medium text-[11px]">Remember me</span>
-                  </label>
-                  <a
-                    href="mailto:support@roadrobos.com?subject=Manager%20Password%20Reset"
-                    className="text-[#E06A55] hover:text-[#C5533F] font-semibold text-[11px] transition-colors"
-                  >
-                    Forgot password?
-                  </a>
-                </div>
-
-                {/* Action Buttons */}
-                <div className="flex items-center gap-2.5 pt-2">
+              <PortalGoogleSignIn
+                portal="manager"
+                onSignedIn={handleSignedIn}
+                secondary={onGoToAdminLogin && (
                   <button
-                    type="submit"
-                    disabled={isLoading}
-                    className={`flex-1 text-white font-bold text-xs py-3 px-5 rounded-xl shadow-xs hover:shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-50 active:scale-[0.99] ${
-                      isGeneralManager
-                        ? 'bg-[#084C3E] hover:bg-[#04241C]'
-                        : 'bg-amber-700 hover:bg-amber-800'
-                    }`}
+                    type="button"
+                    onClick={onGoToAdminLogin}
+                    className="border border-slate-300 hover:border-slate-400 text-slate-700 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 font-bold text-xs py-3 px-4 rounded-xl transition-all whitespace-nowrap"
                   >
-                    {isLoading ? (
-                      <div className="flex items-center gap-2">
-                        <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
-                        <span>Authenticating...</span>
-                      </div>
-                    ) : (
-                      <>
-                        <KeyIcon className="w-3.5 h-3.5" />
-                        <span>Login as {selectedRole.split(' ')[0]}</span>
-                      </>
-                    )}
+                    Admin Portal
                   </button>
-
-                  {onGoToAdminLogin && (
-                    <button
-                      type="button"
-                      onClick={onGoToAdminLogin}
-                      className="border border-slate-300 hover:border-slate-400 text-slate-700 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 font-bold text-xs py-3 px-4 rounded-xl transition-all whitespace-nowrap"
-                    >
-                      Admin Portal
-                    </button>
-                  )}
-                </div>
-              </form>
+                )}
+              />
             </div>
 
             {/* Bottom Agreement */}

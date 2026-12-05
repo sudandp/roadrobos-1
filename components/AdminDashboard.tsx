@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { type AdminUser, type Bike, type BikeUnit, type Offer, type Enquiry, type Review, type Transaction, type Employee, type SiteContent, type Application, type PickupLocation, type LocationStatus, type PickupLocationStatus } from '../types';
 import { LogoutIcon, PencilAltIcon, XIcon, MenuAlt2Icon, TrashIcon, EyeIcon, CheckCircleIcon, BanIcon, DocumentDownloadIcon } from './icons/Icons';
-import { adminRoles } from '../constants';
 import api from '../src/api';
 import { supabase } from '../src/supabaseClient';
 import ReportsPanel from './ReportsPanel';
@@ -1597,80 +1596,116 @@ const ContentManagementPanel: React.FC<{ siteContent: SiteContent, setSiteConten
 
 /* ================================================================ Admin users */
 
-const UserFormModal: React.FC<{ user: Partial<AdminUser> | null; onSave: (userData: AdminUser) => void; onClose: () => void }> = ({ user, onSave, onClose }) => {
-    const [formData, setFormData] = useState<Partial<AdminUser>>(user || { name: '', email: '', role: adminRoles.supportStaff });
+// Staff sign in with Google only, so adding someone needs their Google email and a role.
+// Changes go through the staff-users Edge Function (server checks who may do what).
+const STAFF_ROLES: Array<{ id: string; name: string; portal: string }> = [
+    { id: 'super_admin', name: 'Super Admin', portal: 'Admin portal, can manage staff incl. Super Admins' },
+    { id: 'manager', name: 'Admin', portal: 'Admin portal, can manage staff' },
+    { id: 'generalmanager', name: 'General Manager', portal: 'Manager portal' },
+    { id: 'servicemanager', name: 'Service Manager', portal: 'Manager portal (service desk)' },
+];
 
-    const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-        const { name, value } = e.target;
-        if (name === "role") {
-            const roleKey = Object.keys(adminRoles).find(key => adminRoles[key].name === value) || 'supportStaff';
-            setFormData(prev => ({ ...prev, role: adminRoles[roleKey] }));
-        } else {
-            setFormData(prev => ({ ...prev, [name]: value }));
+interface StaffRow { userId: string; role: string; roleName: string; name: string; email: string; googleLinked: boolean; lastSignIn: string | null }
+
+async function staffCall(body: Record<string, unknown>): Promise<any> {
+    const { data, error } = await supabase.functions.invoke('staff-users', { body });
+    if (!error) return data;
+    let message = error.message;
+    const ctx = (error as { context?: Response }).context;
+    if (ctx && typeof ctx.json === 'function') {
+        try { const p = await ctx.json(); if (p?.error) message = p.error; } catch { /* keep message */ }
+    }
+    throw new Error(message);
+}
+
+const StaffFormModal: React.FC<{ staff: StaffRow | null; onDone: () => void; onClose: () => void }> = ({ staff, onDone, onClose }) => {
+    const [email, setEmail] = useState(staff?.email || '');
+    const [name, setName] = useState(staff?.name || '');
+    const [role, setRole] = useState(staff?.role || 'generalmanager');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    const save = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setBusy(true); setError(null);
+        try {
+            if (staff) await staffCall({ action: 'set-role', userId: staff.userId, role });
+            else await staffCall({ action: 'add', email: email.trim(), name: name.trim(), role });
+            onDone();
+        } catch (err: any) {
+            setError(err?.message || 'Could not save.');
+        } finally {
+            setBusy(false);
         }
     };
 
     return (
         <Modal
             as="form"
-            title={user?.id ? `Edit ${user.name}` : 'Invite admin user'}
-            description={user?.id ? 'Leave the password blank to keep the current one.' : 'They can sign in at /admin-login with these details.'}
+            title={staff ? `Change role · ${staff.name || staff.email}` : 'Add staff member'}
+            description={staff ? staff.email : 'They sign in with this Google account at /admin-login or /manager-login. No password is needed.'}
             onClose={onClose}
-            onSubmit={(e) => { e.preventDefault(); onSave(formData as AdminUser); }}
-            footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit">{user?.id ? 'Save changes' : 'Create user'}</Button></>}
+            onSubmit={save}
+            footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Saving…' : staff ? 'Save role' : 'Add staff'}</Button></>}
         >
             <div className="space-y-4">
-                <Field label="Full name" htmlFor="u-name"><input id="u-name" type="text" name="name" value={formData.name} onChange={handleChange} className={inputCls} required /></Field>
-                <Field label="Email" htmlFor="u-email"><input id="u-email" type="email" name="email" value={formData.email} onChange={handleChange} className={inputCls} required /></Field>
-                <Field label={user?.id ? 'New password' : 'Password'} htmlFor="u-pass"><input id="u-pass" type="password" name="passwordHash" autoComplete="new-password" placeholder={user?.id ? 'Leave blank to keep current' : 'At least 8 characters'} onChange={handleChange} className={inputCls} /></Field>
-                <Field label="Role" htmlFor="u-role"><select id="u-role" name="role" value={formData.role?.name} onChange={handleChange} className={inputCls}>{Object.values(adminRoles).map(r => <option key={r.id}>{r.name}</option>)}</select></Field>
+                {!staff && (
+                    <>
+                        <Field label="Google email" htmlFor="s-email"><input id="s-email" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="name@gmail.com" className={inputCls} required /></Field>
+                        <Field label="Name (optional)" htmlFor="s-name"><input id="s-name" type="text" value={name} onChange={e => setName(e.target.value)} className={inputCls} /></Field>
+                    </>
+                )}
+                <Field label="Role" htmlFor="s-role">
+                    <select id="s-role" value={role} onChange={e => setRole(e.target.value)} className={inputCls}>
+                        {STAFF_ROLES.map(r => <option key={r.id} value={r.id}>{r.name} · {r.portal}</option>)}
+                    </select>
+                </Field>
+                {error && <p className="text-sm text-rose-600">{error}</p>}
             </div>
         </Modal>
     );
 };
 
-const UserManagementPanel: React.FC<{ adminUsers: AdminUser[]; setAdminUsers: React.Dispatch<React.SetStateAction<AdminUser[]>> }> = ({ adminUsers, setAdminUsers }) => {
-    const [isModalOpen, setIsModalOpen] = useState(false);
-    const [editingUser, setEditingUser] = useState<AdminUser | null>(null);
+const UserManagementPanel: React.FC<{ adminUsers: AdminUser[]; setAdminUsers: React.Dispatch<React.SetStateAction<AdminUser[]>> }> = () => {
+    const [staff, setStaff] = useState<StaffRow[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
+    const [meId, setMeId] = useState<string | null>(null);
+    const [modal, setModal] = useState<{ staff: StaffRow | null } | null>(null);
 
-    const handleAdd = () => { setEditingUser(null); setIsModalOpen(true); };
-    const handleEdit = (user: AdminUser) => { setEditingUser(user); setIsModalOpen(true); };
-    const handleDelete = (id: string) => {
-        if (window.confirm('Remove this user from the list?')) {
-            setAdminUsers(currentUsers => currentUsers.filter(u => u.id !== id));
-        }
-    };
-    const handleSave = async (user: AdminUser) => {
+    const load = async () => {
+        setError(null);
         try {
-            if (user.id) {
-                if (user.passwordHash) {
-                    await api.admin.resetUserPassword(user.user_id || user.id, user.passwordHash); // passwordHash holds the plain-text new password here
-                    alert('Password updated successfully');
-                }
-                const users = await api.admin.getAdminUsers();
-                setAdminUsers(users);
-            } else {
-                await api.admin.createAdminUser({
-                    email: user.email,
-                    password: user.passwordHash,
-                    name: user.name,
-                    role: user.role.id
-                });
-                const users = await api.admin.getAdminUsers();
-                setAdminUsers(users);
-            }
-            setIsModalOpen(false);
+            const r = await staffCall({ action: 'list' });
+            setStaff(r.staff || []);
         } catch (err: any) {
-            alert('Operation failed: ' + (err.message || 'Unknown error'));
+            setError(err?.message || 'Could not load staff.');
+        } finally {
+            setLoading(false);
         }
     };
+
+    useEffect(() => {
+        load();
+        supabase.auth.getSession().then(({ data }) => setMeId(data.session?.user.id ?? null));
+    }, []);
+
+    const removeStaff = async (s: StaffRow) => {
+        if (!window.confirm(`Remove ${s.name || s.email} from staff? They will no longer be able to open the admin or manager portal.`)) return;
+        try { await staffCall({ action: 'remove', userId: s.userId }); await load(); }
+        catch (err: any) { alert(err?.message || 'Could not remove.'); }
+    };
+
+    const lastSeen = (iso: string | null) => iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) : null;
 
     return (
         <div>
-            <PageHeader title="Admin users" description="People who can sign in to this console, and what they can do." actions={<Button icon={<PlusGlyph />} onClick={handleAdd}>Add user</Button>} />
+            <PageHeader title="Admin users" description="People who can sign in to the admin and manager portals with Google, and their role." actions={<Button icon={<PlusGlyph />} onClick={() => setModal({ staff: null })}>Add staff</Button>} />
             <Panel>
-                {adminUsers.length === 0 ? (
-                    <EmptyState icon={<UsersGlyph />} title="No admin users listed" action={<Button icon={<PlusGlyph />} onClick={handleAdd}>Add user</Button>} />
+                {loading ? <div className="flex justify-center py-10"><Spinner /></div>
+                : error ? <p className="p-6 text-sm text-rose-600">{error}</p>
+                : staff.length === 0 ? (
+                    <EmptyState icon={<UsersGlyph />} title="No staff yet" action={<Button icon={<PlusGlyph />} onClick={() => setModal({ staff: null })}>Add staff</Button>} />
                 ) : (
                     <div className={table.wrap}>
                         <table className={table.table}>
@@ -1678,34 +1713,45 @@ const UserManagementPanel: React.FC<{ adminUsers: AdminUser[]; setAdminUsers: Re
                                 <tr>
                                     <th className={table.th}>User</th>
                                     <th className={table.th}>Role</th>
+                                    <th className={table.th}>Google sign-in</th>
                                     <th className={`${table.th} text-right`}><span className="sr-only">Actions</span></th>
                                 </tr>
                             </thead>
                             <tbody className={table.tbody}>
-                                {adminUsers.map(u => (
-                                    <tr key={u.id} className={table.tr}>
-                                        <td className={table.td}>
-                                            <div className="flex items-center gap-3">
-                                                <Avatar name={u.name} size="sm" />
-                                                <div className="min-w-0">
-                                                    <p className="font-medium text-slate-900">{u.name}</p>
-                                                    <p className="text-xs text-slate-500">{u.email}</p>
+                                {staff.map(s => {
+                                    const me = s.userId === meId;
+                                    return (
+                                        <tr key={s.userId} className={table.tr}>
+                                            <td className={table.td}>
+                                                <div className="flex items-center gap-3">
+                                                    <Avatar name={s.name || s.email} size="sm" />
+                                                    <div className="min-w-0">
+                                                        <p className="font-medium text-slate-900">{s.name || s.email.split('@')[0]}{me && <span className="ml-1.5 text-xs font-normal text-slate-400">(you)</span>}</p>
+                                                        <p className="text-xs text-slate-500">{s.email}</p>
+                                                    </div>
                                                 </div>
-                                            </div>
-                                        </td>
-                                        <td className={table.td}><Badge tone="brand" dot={false}>{u.role?.name || '—'}</Badge></td>
-                                        <td className={`${table.td} text-right whitespace-nowrap`}>
-                                            <IconButton label={`Edit ${u.name}`} onClick={() => handleEdit(u)}><PencilAltIcon /></IconButton>
-                                            <IconButton label={`Remove ${u.name}`} tone="danger" onClick={() => handleDelete(u.id)}><TrashIcon /></IconButton>
-                                        </td>
-                                    </tr>
-                                ))}
+                                            </td>
+                                            <td className={table.td}><Badge tone="brand" dot={false}>{s.roleName}</Badge></td>
+                                            <td className={`${table.td} text-xs`}>
+                                                {s.googleLinked
+                                                    ? <span className="text-slate-600">Last sign-in {lastSeen(s.lastSignIn) || '—'}</span>
+                                                    : <Badge tone="warning">Not signed in with Google yet</Badge>}
+                                            </td>
+                                            <td className={`${table.td} text-right whitespace-nowrap`}>
+                                                {!me && <>
+                                                    <IconButton label={`Change role of ${s.email}`} onClick={() => setModal({ staff: s })}><PencilAltIcon /></IconButton>
+                                                    <IconButton label={`Remove ${s.email}`} tone="danger" onClick={() => removeStaff(s)}><TrashIcon /></IconButton>
+                                                </>}
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
                             </tbody>
                         </table>
                     </div>
                 )}
             </Panel>
-            {isModalOpen && <UserFormModal user={editingUser} onSave={handleSave} onClose={() => setIsModalOpen(false)} />}
+            {modal && <StaffFormModal staff={modal.staff} onClose={() => setModal(null)} onDone={() => { setModal(null); load(); }} />}
         </div>
     );
 };

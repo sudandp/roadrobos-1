@@ -1218,7 +1218,7 @@ export const adminAPI = {
         if (error) throw error;
         return data.map((au: any) => ({
             id: au.id,
-            role: au.role,
+            role: { id: au.role, name: ({ super_admin: 'Super Admin', manager: 'Admin', generalmanager: 'General Manager', servicemanager: 'Service Manager', service_manager: 'Service Manager' } as Record<string, string>)[au.role] || au.role, permissions: [] },
             user_id: au.users?.id,
             name: au.users?.full_name || au.users?.name || 'Unknown User',
             email: au.users?.email

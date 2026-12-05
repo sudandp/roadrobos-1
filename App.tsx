@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useMemo, lazy, Suspense, useEffect } from 'react';
 import { supabase } from './src/supabaseClient';
+import { PORTAL_PENDING_KEY } from './components/PortalGoogleSignIn';
 import Header from './components/Header';
 import Hero from './components/Hero';
 import ValueProps from './components/ValueProps';
@@ -280,10 +281,13 @@ const App: React.FC = () => {
 
     const currentView = getViewFromPath(window.location.pathname, window.location.hash);
     const expectedPath = VIEW_TO_PATH[currentView];
+    // Keep ?query and #hash: after Google sign-in they carry the login tokens,
+    // which Supabase reads (and then clears) a moment later.
+    const keep = window.location.search + window.location.hash;
     if (expectedPath && window.location.pathname !== expectedPath && currentView !== 'home') {
-      window.history.replaceState({ view: currentView }, '', expectedPath);
+      window.history.replaceState({ view: currentView }, '', expectedPath + keep);
     } else if (!window.history.state) {
-      window.history.replaceState({ view: currentView }, '', window.location.pathname);
+      window.history.replaceState({ view: currentView }, '', window.location.pathname + keep);
     }
     document.title = VIEW_TITLES[currentView] || "RoAd RoBo's - Ride Smart, Rent Easy";
 
@@ -391,20 +395,27 @@ const App: React.FC = () => {
   // Sync saved guest rider profile & guest bookings to Google/Supabase account upon customer Google sign-in
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      // Staff coming back from Google sign-in: return to their portal page, which checks the role.
+      const portal = sessionStorage.getItem(PORTAL_PENDING_KEY);
+      if (portal && session?.user && (event === 'SIGNED_IN' || event === 'INITIAL_SESSION')) {
+        navigateTo(portal === 'manager' ? 'managerLogin' : 'login');
+        return;
+      }
       if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && isCustomerGoogleUser(session?.user)) {
         const userId = session!.user!.id;
         const saved = readGuestRiderProfile();
-        if (saved) {
-          upsertUserRiderProfile(userId, saved);
-        }
-        // Server links bookings made with this Google email, or saved on this device (ID + phone).
-        claimGuestBookings(saved?.contactNumber);
+        // Run after the auth callback returns: Supabase calls made inside it can stall sign-in.
+        setTimeout(() => {
+          if (saved) upsertUserRiderProfile(userId, saved);
+          // Server links bookings made with this Google email, or saved on this device (ID + phone).
+          claimGuestBookings(saved?.contactNumber);
+        }, 0);
       }
     });
     return () => {
       subscription.unsubscribe();
     };
-  }, []);
+  }, [navigateTo]);
 
   const handlePaymentSuccess = (confirmedDetails: BookingDetails) => {
     saveGuestBookingRecord(confirmedDetails);
@@ -433,6 +444,7 @@ const App: React.FC = () => {
   };
 
   const handleLogout = () => {
+    supabase.auth.signOut().catch(() => {});
     setIsAdminLoggedIn(false);
     setIsManagerLoggedIn(false);
     setIsServiceManagerLoggedIn(false);

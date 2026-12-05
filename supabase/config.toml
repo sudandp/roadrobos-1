@@ -406,3 +406,9 @@ verify_jwt = false
 
 [functions.email-verify]
 verify_jwt = false
+
+[functions.portal-login]
+verify_jwt = false
+
+[functions.staff-users]
+verify_jwt = false

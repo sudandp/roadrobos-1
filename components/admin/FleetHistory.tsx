@@ -24,6 +24,9 @@ const EVENTS: Record<string, { label: string; tone: Tone }> = {
     document_viewed: { label: 'Document opened', tone: 'info' },
     id_number_viewed: { label: 'ID number viewed', tone: 'warning' },
     documents_encrypted: { label: 'Documents encrypted', tone: 'success' },
+    staff_added: { label: 'Staff added', tone: 'brand' },
+    staff_role_changed: { label: 'Staff role changed', tone: 'warning' },
+    staff_removed: { label: 'Staff removed', tone: 'danger' },
 };
 
 type Kind = 'all' | 'booking' | 'repair' | 'units' | 'payment';
@@ -46,6 +49,9 @@ const describe = (e: FleetEvent): string => {
         case 'document_viewed': return `${String(d.kind || 'document').replace(/-/g, ' ')} opened`;
         case 'id_number_viewed': return `${d.id_type || 'ID'} number shown`;
         case 'documents_encrypted': return `${d.files ?? 0} old files, ${d.id_numbers ?? 0} ID numbers, ${d.booking_attempts ?? 0} booking attempts encrypted`;
+        case 'staff_added': return `${d.email} as ${d.role}`;
+        case 'staff_role_changed': return `${d.email}: ${d.from} → ${d.to}`;
+        case 'staff_removed': return `${d.email} (was ${d.role})`;
         case 'repair_closed': return [d.reason, d.note ? `“${d.note}”` : '', d.days != null ? `${d.days} day${d.days === 1 ? '' : 's'} in repair` : ''].filter(Boolean).join(' · ');
         default: return Object.entries(d).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(' · ');
     }
