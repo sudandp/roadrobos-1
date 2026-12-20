@@ -215,11 +215,26 @@ const buildVisibleBody = (page, isHome) => {
   const pillStyle = 'display:inline-block;margin:4px 6px 4px 0;padding:6px 12px;border-radius:999px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;text-decoration:none;font-size:12px;font-weight:600';
   const navHtml = `<nav aria-label="Explore RoAd RoBo's" style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:20px;margin-top:16px"><h2 style="margin:0 0 10px;font-size:16px;color:#0f172a">Popular Bengaluru Rental Pages</h2><div style="line-height:1.8">${SERVICE_SEO_PAGES.slice(0, 6).map(s => `<a href="${s.path}" style="${pillStyle}">${esc(s.h1)}</a>`).join('')}${LOCATION_SEO_PAGES.slice(0, 6).map(l => `<a href="${l.path}" style="${pillStyle}">${esc(l.h1)}</a>`).join('')}</div></nav>`;
 
+  if (isHome) {
+    return [
+      `<main style="min-height:100vh;background:#FAF7F2;font-family:'Plus Jakarta Sans',Inter,system-ui,sans-serif;color:#1e293b">`,
+      `<section style="min-height:78vh;display:flex;align-items:center;background:linear-gradient(135deg,rgba(6,56,43,0.82),rgba(2,24,18,0.88)),url('/hero-bikes.webp') center/cover no-repeat;color:#fff;padding:48px 24px">`,
+      `<div style="max-width:1120px;margin:0 auto;width:100%">`,
+      `<span style="display:inline-block;padding:6px 14px;border-radius:999px;background:rgba(16,185,129,0.2);border:1px solid rgba(52,211,153,0.35);color:#a7f3d0;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;margin-bottom:14px">Electric &amp; Petrol Mobility in Bangalore</span>`,
+      `<h1 style="margin:0;font-size:36px;line-height:1.15;font-weight:800;color:#fff;max-width:680px">${esc(page.h1)}</h1>`,
+      `<p style="margin:14px 0 0;font-size:16px;line-height:1.6;color:#e2e8f0;max-width:620px">${esc(page.intro)}</p>`,
+      `</div>`,
+      `</section>`,
+      `<div style="max-width:1120px;margin:24px auto;padding:0 16px">${navHtml}</div>`,
+      `</main>`,
+    ].join('');
+  }
+
   return [
     `<main style="min-height:100vh;background:#FAF7F2;padding:28px 16px;font-family:'Plus Jakarta Sans',Inter,system-ui,sans-serif;color:#1e293b">`,
     `<div style="max-width:960px;margin:0 auto">`,
     `<div style="background:linear-gradient(135deg,#06382B,#04241C);color:#fff;border-radius:24px;padding:32px 24px;box-shadow:0 16px 40px rgba(4,36,28,0.18)">`,
-    isHome ? '' : `<nav aria-label="Breadcrumb" style="font-size:12px;margin-bottom:12px;color:#a7f3d0"><a href="/" style="color:#6ee7b7;text-decoration:none">Home</a> / <span>${esc(page.h1)}</span></nav>`,
+    `<nav aria-label="Breadcrumb" style="font-size:12px;margin-bottom:12px;color:#a7f3d0"><a href="/" style="color:#6ee7b7;text-decoration:none">Home</a> / <span>${esc(page.h1)}</span></nav>`,
     `<h1 style="margin:0;font-size:28px;line-height:1.25;font-weight:800;color:#fff">${esc(page.h1)}</h1>`,
     `<p style="margin:12px 0 0;font-size:15px;line-height:1.6;color:#e2e8f0">${esc(page.intro)}</p>`,
     `<ul style="margin:16px 0 0;padding-left:18px;font-size:13px;line-height:1.7;color:#a7f3d0">${(page.highlights || []).map(h => `<li>${esc(h)}</li>`).join('')}</ul>`,
