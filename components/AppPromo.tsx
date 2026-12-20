@@ -1,7 +1,14 @@
 import React from 'react';
+import { type SiteContent } from '../types';
+import { initialSiteContent } from '../constants';
 
-const AppPromo: React.FC = () => {
-    const handleStoreClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+const AppPromo: React.FC<{ content?: SiteContent['homeSections'] }> = ({ content }) => {
+    const cfg = content || initialSiteContent.homeSections;
+
+    if (!cfg.showAppPromo) return null;
+
+    const handleStoreClick = (url: string) => (e: React.MouseEvent<HTMLAnchorElement>) => {
+        if (url && url.trim()) return;
         e.preventDefault();
         alert('RoAd RoBo’s mobile app is launching soon on Google Play & Apple App Store! Pre-registering your mobile number during booking gives you early VIP access.');
     };
@@ -19,15 +26,15 @@ const AppPromo: React.FC = () => {
                     <div className="max-w-2xl text-center lg:text-left relative z-10">
                         <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-black/50 backdrop-blur-md text-emerald-400 border border-emerald-400/40 text-[11px] font-black uppercase tracking-wider mb-4 shadow-lg">
                             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]"></span>
-                            <span className="text-white font-extrabold tracking-wider">ROAD ROBO'S MOBILE APP</span>
+                            <span className="text-white font-extrabold tracking-wider">{cfg.appPromoBadge}</span>
                         </div>
 
                         <h2 className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-white tracking-tight font-heading leading-tight drop-shadow-[0_4px_12px_rgba(0,0,0,0.6)]">
-                            Book Faster, Unlock Keyless with the RoAd RoBo’s App
+                            {cfg.appPromoTitle}
                         </h2>
                         
                         <p className="mt-3 text-sm sm:text-base text-white font-medium leading-relaxed drop-shadow-[0_2px_8px_rgba(0,0,0,0.6)]">
-                            Experience instant 1-tap bookings, live vehicle telemetry, battery swap locator, and exclusive app-only discounts across Bangalore.
+                            {cfg.appPromoSubtitle}
                         </p>
 
                         {/* Feature Badges */}
@@ -50,9 +57,11 @@ const AppPromo: React.FC = () => {
                     {/* Right Column: App Store Badges & Phone Visual */}
                     <div className="flex flex-col sm:flex-row items-center gap-4 relative z-10 shrink-0">
                         <a
-                            href="#"
+                            href={cfg.playStoreUrl || '#'}
+                            target={cfg.playStoreUrl ? '_blank' : undefined}
+                            rel={cfg.playStoreUrl ? 'noopener noreferrer' : undefined}
                             aria-label="Get it on Google Play"
-                            onClick={handleStoreClick}
+                            onClick={handleStoreClick(cfg.playStoreUrl)}
                             className="transform hover:scale-105 transition-all duration-300 shadow-lg hover:shadow-emerald-500/20 rounded-2xl overflow-hidden border border-white/20"
                         >
                             <img
@@ -63,9 +72,11 @@ const AppPromo: React.FC = () => {
                         </a>
 
                         <a
-                            href="#"
+                            href={cfg.appStoreUrl || '#'}
+                            target={cfg.appStoreUrl ? '_blank' : undefined}
+                            rel={cfg.appStoreUrl ? 'noopener noreferrer' : undefined}
                             aria-label="Download on the App Store"
-                            onClick={handleStoreClick}
+                            onClick={handleStoreClick(cfg.appStoreUrl)}
                             className="transform hover:scale-105 transition-all duration-300 shadow-lg hover:shadow-emerald-500/20 rounded-2xl overflow-hidden border border-white/20"
                         >
                             <img

@@ -506,11 +506,132 @@ export const initialSiteContent: SiteContent = {
     heroTitleTemplate: 'Rent Bikes in [city] — From ₹45/hour',
     heroSubtitle: 'Hourly, daily & monthly rentals. Doorstep pickup, verified bikes & optional insurance.'
   },
+  homeSections: {
+    valuePropsBadge: "WHY RIDE WITH ROAD ROBO'S",
+    valuePropsTitle: 'Tier-1 Two-Wheeler Mobility Experience',
+    valuePropsSubtitle: 'Engineered for urban commuters, students, and weekend road trippers with instant digital bookings.',
+    valuePropsCards: [
+      {
+        id: 'rates',
+        title: 'Affordable Rates',
+        tag: 'Starting ₹25/hr',
+        description: 'Transparent hourly, daily, and monthly pricing with zero hidden charges and flexible extensions.'
+      },
+      {
+        id: 'delivery',
+        title: 'Doorstep Delivery',
+        tag: 'Anywhere in Bangalore',
+        description: 'Get your sanitized bike delivered right to your home, office, or airport terminal in minutes.'
+      },
+      {
+        id: 'verified',
+        title: 'Verified & Insured',
+        tag: '100% Inspected',
+        description: 'Every two-wheeler undergoes a 25-point safety inspection with comprehensive insurance included.'
+      },
+      {
+        id: 'support',
+        title: '24/7 Road Support',
+        tag: 'Round-the-Clock RSA',
+        description: 'Ride with total confidence. Instant roadside assistance, free helmet, and live support whenever you need.'
+      }
+    ],
+    showAppPromo: true,
+    appPromoBadge: "ROAD ROBO'S MOBILE APP",
+    appPromoTitle: 'Book Faster, Unlock Keyless with the RoAd RoBo’s App',
+    appPromoSubtitle: 'Experience instant 1-tap bookings, live vehicle telemetry, battery swap locator, and exclusive app-only discounts across Bangalore.',
+    playStoreUrl: '',
+    appStoreUrl: ''
+  },
   contact: {
     email: 'chris@roadrobos.com',
     phone: '+91-9844991225'
+  },
+  header: {
+    brandName: "RoAd RoBo's",
+    brandTagline: 'Smart Rentals',
+    ctaLabel: 'Rent Now',
+    portalLabel: 'Portal Access',
+    showCitySelector: true,
+    showPortalAccess: true,
+    navLinks: [
+      { id: 'fleet', label: 'Fleet', visible: true },
+      { id: 'tariff', label: 'Tariff', visible: true },
+      { id: 'offers', label: 'Offers', visible: true },
+      { id: 'how-it-works', label: 'How It Works', visible: true },
+      { id: 'partner', label: 'Partner', visible: true },
+      { id: 'contact', label: 'Contact', visible: true }
+    ]
+  },
+  footer: {
+    ctaTitle: 'Ready to ride?',
+    ctaSubtitle: 'Book in under 60 seconds. No hidden deposits or surge pricing.',
+    ctaButtonLabel: 'Explore Bikes',
+    brandTagline: 'Ride Smart, Rent Easy',
+    description: "RoAd RoBo's offers safe, reliable, and affordable two-wheeler rentals across Bangalore. Ride at your own pace with flexible hourly, daily, and monthly plans.",
+    address: 'No. 42, 100 Feet Road, Koramangala 4th Block, Bengaluru, Karnataka 560034',
+    copyrightText: "RoAd RoBo's. All rights reserved.",
+    gstNumber: '29AAACR1234F1Z5',
+    showAdminLinks: true,
+    riderLinks: [
+      { id: 'fleet', label: 'Browse Fleet', visible: true },
+      { id: 'tariff', label: 'Pricing & Tariff', visible: true },
+      { id: 'how-it-works', label: 'How It Works', visible: true },
+      { id: 'faq', label: 'FAQs', visible: true },
+      { id: 'terms', label: 'Rental Terms', visible: true }
+    ],
+    companyLinks: [
+      { id: 'about', label: 'About Us', visible: true },
+      { id: 'careers', label: 'Careers', visible: true },
+      { id: 'press', label: 'Press & Media', visible: true },
+      { id: 'contact', label: 'Contact Us', visible: true }
+    ],
+    legalLinks: [
+      { id: 'privacy', label: 'Privacy', visible: true },
+      { id: 'terms', label: 'Terms', visible: true },
+      { id: 'cancellation', label: 'Cancellation', visible: true }
+    ]
+  },
+  social: {
+    facebook: { url: 'https://facebook.com/roadrobos', enabled: true },
+    instagram: { url: 'https://instagram.com/roadrobos', enabled: true },
+    youtube: { url: 'https://youtube.com/@roadrobos', enabled: true },
+    whatsapp: { url: '', enabled: true }
   }
 };
+
+export function mergeSiteContent(raw?: Partial<SiteContent> | null): SiteContent {
+  if (!raw) return initialSiteContent;
+  return {
+    home: { ...initialSiteContent.home, ...(raw.home || {}) },
+    homeSections: {
+      ...initialSiteContent.homeSections,
+      ...(raw.homeSections || {}),
+      valuePropsCards: raw.homeSections?.valuePropsCards?.length
+        ? raw.homeSections.valuePropsCards
+        : initialSiteContent.homeSections.valuePropsCards
+    },
+    contact: { ...initialSiteContent.contact, ...(raw.contact || {}) },
+    header: {
+      ...initialSiteContent.header,
+      ...(raw.header || {}),
+      navLinks: raw.header?.navLinks?.length ? raw.header.navLinks : initialSiteContent.header.navLinks
+    },
+    footer: {
+      ...initialSiteContent.footer,
+      ...(raw.footer || {}),
+      riderLinks: raw.footer?.riderLinks?.length ? raw.footer.riderLinks : initialSiteContent.footer.riderLinks,
+      companyLinks: raw.footer?.companyLinks?.length ? raw.footer.companyLinks : initialSiteContent.footer.companyLinks,
+      legalLinks: raw.footer?.legalLinks?.length ? raw.footer.legalLinks : initialSiteContent.footer.legalLinks
+    },
+    social: {
+      facebook: { ...initialSiteContent.social.facebook, ...(raw.social?.facebook || {}) },
+      instagram: { ...initialSiteContent.social.instagram, ...(raw.social?.instagram || {}) },
+      youtube: { ...initialSiteContent.social.youtube, ...(raw.social?.youtube || {}) },
+      whatsapp: { ...initialSiteContent.social.whatsapp, ...(raw.social?.whatsapp || {}) }
+    }
+  };
+}
 
 export const pressReleases: PressRelease[] = [
   {

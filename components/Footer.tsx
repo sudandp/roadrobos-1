@@ -1,6 +1,7 @@
 import React from 'react';
 import { FacebookIcon, InstagramIcon, YoutubeIcon, PhoneIcon, MailIcon, LocationMarkerIcon, ArrowRightIcon, ArrowUpIcon } from './icons/Icons';
-import { COMPANY_INFO } from '../types';
+import { COMPANY_INFO, type SiteContent } from '../types';
+import { initialSiteContent } from '../constants';
 
 interface FooterProps {
     onGoToAbout: () => void;
@@ -20,6 +21,7 @@ interface FooterProps {
     contactPhone: string;
     /** Names of pickup hubs currently in service */
     pickupHubs?: string[];
+    siteContent?: SiteContent;
 }
 
 // Shared styles: high-contrast text on the dark green, visible keyboard focus
@@ -38,8 +40,11 @@ const WhatsAppIcon: React.FC<{ className?: string }> = ({ className }) => (
 const Footer: React.FC<FooterProps> = ({
     onGoToAbout, onGoToTariff, onGoToHowItWorks, onGoToFAQ, onGoToTerms, onGoToPrivacyPolicy,
     onGoToCancellationPolicy, onGoToContact, onGoToPress, onGoToCareers, onGoToFleet,
-    onGoToLogin, onGoToManagerLogin, contactEmail, contactPhone, pickupHubs = []
+    onGoToLogin, onGoToManagerLogin, contactEmail, contactPhone, pickupHubs = [], siteContent
 }) => {
+    const footerConfig = siteContent?.footer || initialSiteContent.footer;
+    const socialConfig = siteContent?.social || initialSiteContent.social;
+
     const handleLink = (e: React.MouseEvent<HTMLAnchorElement>, callback?: () => void) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
             return;
@@ -49,9 +54,31 @@ const Footer: React.FC<FooterProps> = ({
     };
 
     const phoneDigits = contactPhone.replace(/[^\d]/g, '');
-    const whatsappUrl = `https://wa.me/${phoneDigits}`;
-    const address = COMPANY_INFO.address.replace(/\s*\n\s*/g, ' ').replace(/,(?=\S)/g, ', ');
+    const defaultWhatsappUrl = `https://wa.me/${phoneDigits}`;
+    const whatsappUrl = socialConfig.whatsapp.url?.trim() || defaultWhatsappUrl;
+    const address = (footerConfig.address || COMPANY_INFO.address).replace(/\s*\n\s*/g, ' ').replace(/,(?=\S)/g, ', ');
     const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
+
+    const riderActionMap: Record<string, { href: string; action: () => void }> = {
+        'how-it-works': { href: '/how-it-works', action: onGoToHowItWorks },
+        fleet: { href: '/fleet', action: onGoToFleet },
+        tariff: { href: '/pricing', action: onGoToTariff },
+        faq: { href: '/faq', action: onGoToFAQ },
+        terms: { href: '/terms-of-service', action: onGoToTerms },
+    };
+
+    const companyActionMap: Record<string, { href: string; action: () => void }> = {
+        about: { href: '/about', action: onGoToAbout },
+        press: { href: '/press', action: onGoToPress },
+        careers: { href: '/careers', action: onGoToCareers },
+        contact: { href: '/contact', action: onGoToContact },
+    };
+
+    const legalActionMap: Record<string, { href: string; action: () => void }> = {
+        terms: { href: '/terms-of-service', action: onGoToTerms },
+        privacy: { href: '/privacy-policy', action: onGoToPrivacyPolicy },
+        cancellation: { href: '/cancellation-policy', action: onGoToCancellationPolicy },
+    };
 
     const scrollToTop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
 
@@ -67,12 +94,12 @@ const Footer: React.FC<FooterProps> = ({
                 {/* CTA band */}
                 <div className="py-10 md:py-12 border-b border-white/10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
                     <div>
-                        <p className="text-2xl md:text-3xl font-extrabold text-white tracking-tight">Ready to ride?</p>
+                        <p className="text-2xl md:text-3xl font-extrabold text-white tracking-tight">{footerConfig.ctaTitle}</p>
                         <p className="mt-1.5 text-sm text-slate-300">
-                            Book an electric scooter in under 2 minutes — pick up from {pickupHubs.length === 0 || pickupHubs.length > 3
+                            {footerConfig.ctaSubtitle || `Book an electric scooter in under 2 minutes — pick up from ${pickupHubs.length === 0 || pickupHubs.length > 3
                                 ? `our ${pickupHubs.length > 3 ? pickupHubs.length + ' ' : ''}Bangalore hubs`
                                 : pickupHubs.length === 1 ? pickupHubs[0]
-                                : `${pickupHubs.slice(0, -1).join(', ')} or ${pickupHubs[pickupHubs.length - 1]}`}.
+                                : `${pickupHubs.slice(0, -1).join(', ')} or ${pickupHubs[pickupHubs.length - 1]}`}.`}
                         </p>
                     </div>
                     <div className="flex flex-wrap gap-3">
@@ -81,8 +108,9 @@ const Footer: React.FC<FooterProps> = ({
                             onClick={(e) => handleLink(e, onGoToFleet)}
                             className="inline-flex items-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-[#04241C] font-bold text-sm px-6 py-3 rounded-full shadow-lg shadow-emerald-900/40 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#04241C]"
                         >
-                            Rent Now <ArrowRightIcon className="h-4 w-4" />
+                            {footerConfig.ctaButtonLabel} <ArrowRightIcon className="h-4 w-4" />
                         </a>
+                        {socialConfig.whatsapp.enabled && (
                         <a
                             href={whatsappUrl}
                             target="_blank"
@@ -91,6 +119,7 @@ const Footer: React.FC<FooterProps> = ({
                         >
                             <WhatsAppIcon className="h-4 w-4" /> Chat on WhatsApp
                         </a>
+                        )}
                     </div>
                 </div>
 
@@ -107,20 +136,28 @@ const Footer: React.FC<FooterProps> = ({
                                     RoAd <span className="text-emerald-400">RoBo's</span>
                                 </span>
                                 <span className="text-[10px] font-bold uppercase tracking-widest text-emerald-300">
-                                    Ride Smart, Rent Easy
+                                    {footerConfig.brandTagline}
                                 </span>
                             </div>
                         </div>
 
                         <p className="text-sm text-slate-300 leading-relaxed max-w-sm">
-                            Smart electric scooter rentals in Bangalore. Instant online booking, verified and sanitized fleet, and helmets included with every ride.
+                            {footerConfig.description}
                         </p>
 
                         <div className="flex gap-3 pt-1">
-                            <a href="#" aria-label="RoAd RoBo's on Facebook" className={socialClass}><FacebookIcon className="h-4 w-4" /></a>
-                            <a href="#" aria-label="RoAd RoBo's on Instagram" className={socialClass}><InstagramIcon className="h-4 w-4" /></a>
-                            <a href="#" aria-label="RoAd RoBo's on YouTube" className={socialClass}><YoutubeIcon className="h-4 w-4" /></a>
-                            <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" aria-label="Chat with RoAd RoBo's on WhatsApp" className={socialClass}><WhatsAppIcon className="h-4 w-4" /></a>
+                            {socialConfig.facebook.enabled && (
+                                <a href={socialConfig.facebook.url || '#'} target={socialConfig.facebook.url ? '_blank' : undefined} rel={socialConfig.facebook.url ? 'noopener noreferrer' : undefined} aria-label="RoAd RoBo's on Facebook" className={socialClass}><FacebookIcon className="h-4 w-4" /></a>
+                            )}
+                            {socialConfig.instagram.enabled && (
+                                <a href={socialConfig.instagram.url || '#'} target={socialConfig.instagram.url ? '_blank' : undefined} rel={socialConfig.instagram.url ? 'noopener noreferrer' : undefined} aria-label="RoAd RoBo's on Instagram" className={socialClass}><InstagramIcon className="h-4 w-4" /></a>
+                            )}
+                            {socialConfig.youtube.enabled && (
+                                <a href={socialConfig.youtube.url || '#'} target={socialConfig.youtube.url ? '_blank' : undefined} rel={socialConfig.youtube.url ? 'noopener noreferrer' : undefined} aria-label="RoAd RoBo's on YouTube" className={socialClass}><YoutubeIcon className="h-4 w-4" /></a>
+                            )}
+                            {socialConfig.whatsapp.enabled && (
+                                <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" aria-label="Chat with RoAd RoBo's on WhatsApp" className={socialClass}><WhatsAppIcon className="h-4 w-4" /></a>
+                            )}
                         </div>
                     </div>
 
@@ -128,10 +165,17 @@ const Footer: React.FC<FooterProps> = ({
                     <nav className="lg:col-span-2" aria-label="For riders">
                         <h3 className={headingClass}>For Riders</h3>
                         <ul className="space-y-3 text-sm">
-                            <li><a href="/how-it-works" onClick={(e) => handleLink(e, onGoToHowItWorks)} className={linkClass}>How It Works</a></li>
-                            <li><a href="/fleet" onClick={(e) => handleLink(e, onGoToFleet)} className={linkClass}>Our Fleet</a></li>
-                            <li><a href="/pricing" onClick={(e) => handleLink(e, onGoToTariff)} className={linkClass}>Tariff & Pricing</a></li>
-                            <li><a href="/faq" onClick={(e) => handleLink(e, onGoToFAQ)} className={linkClass}>FAQs & Help</a></li>
+                            {footerConfig.riderLinks.filter(l => l.visible).map(link => {
+                                const target = riderActionMap[link.id];
+                                if (!target) return null;
+                                return (
+                                    <li key={link.id}>
+                                        <a href={target.href} onClick={(e) => handleLink(e, target.action)} className={linkClass}>
+                                            {link.label}
+                                        </a>
+                                    </li>
+                                );
+                            })}
                         </ul>
                     </nav>
 
@@ -139,10 +183,17 @@ const Footer: React.FC<FooterProps> = ({
                     <nav className="lg:col-span-2" aria-label="Company">
                         <h3 className={headingClass}>Company</h3>
                         <ul className="space-y-3 text-sm">
-                            <li><a href="/about" onClick={(e) => handleLink(e, onGoToAbout)} className={linkClass}>About Us</a></li>
-                            <li><a href="/press" onClick={(e) => handleLink(e, onGoToPress)} className={linkClass}>Press & Media</a></li>
-                            <li><a href="/careers" onClick={(e) => handleLink(e, onGoToCareers)} className={linkClass}>Careers</a></li>
-                            <li><a href="/contact" onClick={(e) => handleLink(e, onGoToContact)} className={linkClass}>Contact Us</a></li>
+                            {footerConfig.companyLinks.filter(l => l.visible).map(link => {
+                                const target = companyActionMap[link.id];
+                                if (!target) return null;
+                                return (
+                                    <li key={link.id}>
+                                        <a href={target.href} onClick={(e) => handleLink(e, target.action)} className={linkClass}>
+                                            {link.label}
+                                        </a>
+                                    </li>
+                                );
+                            })}
                         </ul>
                     </nav>
 
@@ -196,14 +247,20 @@ const Footer: React.FC<FooterProps> = ({
                 {/* Bottom bar */}
                 <div className="py-6 border-t border-white/10 flex flex-col lg:flex-row items-center justify-between gap-4 text-xs text-slate-400">
                     <p className="text-center lg:text-left">
-                        © {new Date().getFullYear()} Sebchris Mobility Pvt. Ltd. All rights reserved.
-                        <span className="hidden sm:inline"> · GSTIN {COMPANY_INFO.gstNumber}</span>
+                        © {new Date().getFullYear()} {footerConfig.copyrightText}
+                        {footerConfig.gstNumber && <span className="hidden sm:inline"> · GSTIN {footerConfig.gstNumber}</span>}
                     </p>
                     <nav aria-label="Legal" className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
-                        <a href="/terms-of-service" onClick={(e) => handleLink(e, onGoToTerms)} className={`${linkClass} text-slate-300`}>Terms</a>
-                        <a href="/privacy-policy" onClick={(e) => handleLink(e, onGoToPrivacyPolicy)} className={`${linkClass} text-slate-300`}>Privacy</a>
-                        <a href="/cancellation-policy" onClick={(e) => handleLink(e, onGoToCancellationPolicy)} className={`${linkClass} text-slate-300`}>Cancellation Policy</a>
-                        {(onGoToLogin || onGoToManagerLogin) && (
+                        {footerConfig.legalLinks.filter(l => l.visible).map(link => {
+                            const target = legalActionMap[link.id];
+                            if (!target) return null;
+                            return (
+                                <a key={link.id} href={target.href} onClick={(e) => handleLink(e, target.action)} className={`${linkClass} text-slate-300`}>
+                                    {link.label}
+                                </a>
+                            );
+                        })}
+                        {footerConfig.showAdminLinks && (onGoToLogin || onGoToManagerLogin) && (
                             <span className="flex items-center gap-x-3 text-slate-500">
                                 <span aria-hidden="true">|</span>
                                 {onGoToLogin && <a href="/admin-login" onClick={(e) => handleLink(e, onGoToLogin)} className="text-slate-500 hover:text-slate-300 transition-colors">Admin</a>}

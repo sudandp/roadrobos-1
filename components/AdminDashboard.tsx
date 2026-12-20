@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { type AdminUser, type Bike, type BikeUnit, type Offer, type Enquiry, type Review, type Transaction, type Employee, type SiteContent, type Application, type PickupLocation, type LocationStatus, type PickupLocationStatus } from '../types';
+import { type AdminUser, type Bike, type BikeUnit, type Offer, type Enquiry, type Review, type Transaction, type Employee, type SiteContent, type SiteNavLinkConfig, type Application, type PickupLocation, type LocationStatus, type PickupLocationStatus } from '../types';
+import { initialSiteContent, mergeSiteContent } from '../constants';
 import { LogoutIcon, PencilAltIcon, XIcon, MenuAlt2Icon, TrashIcon, EyeIcon, CheckCircleIcon, BanIcon, DocumentDownloadIcon } from './icons/Icons';
 import api from '../src/api';
 import { supabase } from '../src/supabaseClient';
@@ -1526,15 +1527,25 @@ const ReviewManagementPanel: React.FC<{ reviews: Review[]; setReviews: React.Dis
 /* ================================================================ Website content */
 
 const ContentManagementPanel: React.FC<{ siteContent: SiteContent, setSiteContent: React.Dispatch<React.SetStateAction<SiteContent>> }> = ({ siteContent, setSiteContent }) => {
-    const [content, setContent] = useState(siteContent);
+    const [content, setContent] = useState<SiteContent>(() => mergeSiteContent(siteContent));
+    const [activeSection, setActiveSection] = useState<'hero' | 'sections' | 'header' | 'footer' | 'social' | 'contact'>('hero');
     const [isSaving, setIsSaving] = useState(false);
     const [saveStatus, setSaveStatus] = useState<'idle' | 'success' | 'error'>('idle');
 
     useEffect(() => {
-        setContent(siteContent);
+        setContent(mergeSiteContent(siteContent));
     }, [siteContent]);
 
-    const isDirty = JSON.stringify(content.home) !== JSON.stringify(siteContent.home);
+    const normalizedBaseline = useMemo(() => mergeSiteContent(siteContent), [siteContent]);
+    const isDirty = JSON.stringify(content) !== JSON.stringify(normalizedBaseline);
+    const dirtyTabs = useMemo(() => ({
+        hero: JSON.stringify(content.home) !== JSON.stringify(normalizedBaseline.home),
+        sections: JSON.stringify(content.homeSections) !== JSON.stringify(normalizedBaseline.homeSections),
+        header: JSON.stringify(content.header) !== JSON.stringify(normalizedBaseline.header),
+        footer: JSON.stringify(content.footer) !== JSON.stringify(normalizedBaseline.footer),
+        social: JSON.stringify(content.social) !== JSON.stringify(normalizedBaseline.social),
+        contact: JSON.stringify(content.contact) !== JSON.stringify(normalizedBaseline.contact),
+    }), [content, normalizedBaseline]);
 
     const handleSave = async () => {
         setIsSaving(true);
@@ -1557,43 +1568,491 @@ const ContentManagementPanel: React.FC<{ siteContent: SiteContent, setSiteConten
         setContent(prev => ({ ...prev, home: { ...prev.home, [name]: value } }));
     };
 
+    const updateNavList = (
+        section: 'header' | 'footer',
+        key: 'navLinks' | 'riderLinks' | 'companyLinks' | 'legalLinks',
+        id: string,
+        patch: Partial<SiteNavLinkConfig>
+    ) => {
+        setContent(prev => {
+            const list = (prev[section] as any)[key] as SiteNavLinkConfig[];
+            return {
+                ...prev,
+                [section]: {
+                    ...prev[section],
+                    [key]: list.map(item => (item.id === id ? { ...item, ...patch } : item)),
+                },
+            };
+        });
+    };
+
+    const renderNavEditor = (
+        title: string,
+        items: SiteNavLinkConfig[],
+        section: 'header' | 'footer',
+        key: 'navLinks' | 'riderLinks' | 'companyLinks' | 'legalLinks'
+    ) => (
+        <div className="space-y-2.5">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">{title}</h4>
+            <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-slate-50/40">
+                {items.map(link => (
+                    <div key={link.id} className="flex items-center gap-3 px-3.5 py-2.5">
+                        <span className="w-24 shrink-0 font-mono text-[11px] text-slate-400 truncate">{link.id}</span>
+                        <input
+                            type="text"
+                            value={link.label}
+                            onChange={(e) => updateNavList(section, key, link.id, { label: e.target.value })}
+                            className={`${inputCls} !py-1.5 !text-xs flex-1`}
+                            placeholder="Link label"
+                        />
+                        <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 cursor-pointer shrink-0">
+                            <input
+                                type="checkbox"
+                                checked={link.visible}
+                                onChange={(e) => updateNavList(section, key, link.id, { visible: e.target.checked })}
+                                className="rounded border-slate-300 text-brand focus:ring-brand"
+                            />
+                            Show
+                        </label>
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
+
     const subtitleLength = content.home.heroSubtitle?.length || 0;
 
     return (
-        <div className="max-w-5xl">
-            <PageHeader title="Website content" description="Edit the headline and introduction on the public home page. Changes go live when you publish." />
-
-            <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-                <Panel className="lg:col-span-3">
-                    <PanelHeader title="Home page hero" description="The first thing visitors read." />
-                    <div className="px-5 sm:px-6 pb-6 space-y-5">
-                        <Field label="Headline" htmlFor="content-title" hint={<>Use <code className="font-mono text-[11px] bg-slate-100 text-slate-700 rounded px-1 py-0.5">[city]</code> to insert the visitor's city.</>}>
-                            <input type="text" id="content-title" name="heroTitleTemplate" value={content.home.heroTitleTemplate} onChange={handleHomeChange} className={inputCls} placeholder="Rent a bike in [city]" />
-                        </Field>
-                        <Field label="Subtitle" htmlFor="content-subtitle" hint={<span className={subtitleLength > 150 ? 'text-amber-600' : ''}>{subtitleLength} characters · aim for under 150</span>}>
-                            <textarea id="content-subtitle" name="heroSubtitle" rows={4} value={content.home.heroSubtitle} onChange={handleHomeChange} className={textareaCls} placeholder="Hourly, daily and monthly rentals…" />
-                        </Field>
-                    </div>
-                </Panel>
-
-                <Panel className="lg:col-span-2 overflow-hidden">
-                    <PanelHeader title="Preview" description="Approximate look on the home page" />
-                    <div className="mx-5 sm:mx-6 mb-6 rounded-xl bg-gradient-to-br from-brand to-brand-dark p-6 text-white">
-                        <p className="font-heading text-xl font-bold leading-snug">{(content.home.heroTitleTemplate || 'Your headline').replace(/\[city\]/gi, 'Bangalore')}</p>
-                        <p className="mt-2 text-sm text-white/75 leading-relaxed">{content.home.heroSubtitle || 'Your subtitle'}</p>
-                        <span className="mt-4 inline-flex h-9 items-center rounded-lg bg-white px-3.5 text-xs font-semibold text-brand">Find a bike</span>
-                    </div>
-                </Panel>
+        <div className="max-w-6xl space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <PageHeader
+                    title="Website content"
+                    description="Control hero copy, header navigation, footer links, social media, and contact details across the entire site."
+                />
+                <Button
+                    variant="ghost"
+                    onClick={() => setContent(initialSiteContent)}
+                    disabled={isSaving}
+                >
+                    Reset to defaults
+                </Button>
             </div>
+
+            {/* Section Tabs */}
+            <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+                {[
+                    { id: 'hero', label: 'Home Hero' },
+                    { id: 'sections', label: 'Home Sections' },
+                    { id: 'header', label: 'Header & Navigation' },
+                    { id: 'footer', label: 'Footer & Links' },
+                    { id: 'social', label: 'Social Media' },
+                    { id: 'contact', label: 'Contact Info' },
+                ].map(tab => {
+                    const hasChanges = dirtyTabs[tab.id as keyof typeof dirtyTabs];
+                    return (
+                        <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setActiveSection(tab.id as any)}
+                            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+                                activeSection === tab.id
+                                    ? 'bg-brand text-white shadow-sm'
+                                    : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                            }`}
+                        >
+                            <span>{tab.label}</span>
+                            {hasChanges && (
+                                <span
+                                    className={`w-2 h-2 rounded-full ${activeSection === tab.id ? 'bg-emerald-300' : 'bg-amber-500'}`}
+                                    title="Unpublished changes"
+                                />
+                            )}
+                        </button>
+                    );
+                })}
+            </div>
+
+            {activeSection === 'hero' && (
+                <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
+                    <Panel className="lg:col-span-3">
+                        <PanelHeader title="Home page hero" description="The first thing visitors read." />
+                        <div className="px-5 sm:px-6 pb-6 space-y-5">
+                            <Field label="Headline" htmlFor="content-title" hint={<>Use <code className="font-mono text-[11px] bg-slate-100 text-slate-700 rounded px-1 py-0.5">[city]</code> to insert the visitor's city.</>}>
+                                <input type="text" id="content-title" name="heroTitleTemplate" value={content.home.heroTitleTemplate} onChange={handleHomeChange} className={inputCls} placeholder="Rent a bike in [city]" />
+                            </Field>
+                            <Field label="Subtitle" htmlFor="content-subtitle" hint={<span className={subtitleLength > 150 ? 'text-amber-600' : ''}>{subtitleLength} characters · aim for under 150</span>}>
+                                <textarea id="content-subtitle" name="heroSubtitle" rows={4} value={content.home.heroSubtitle} onChange={handleHomeChange} className={textareaCls} placeholder="Hourly, daily and monthly rentals…" />
+                            </Field>
+                        </div>
+                    </Panel>
+
+                    <Panel className="lg:col-span-2 overflow-hidden">
+                        <PanelHeader title="Preview" description="Approximate look on the home page" />
+                        <div className="mx-5 sm:mx-6 mb-6 rounded-xl bg-gradient-to-br from-brand to-brand-dark p-6 text-white">
+                            <p className="font-heading text-xl font-bold leading-snug">{(content.home.heroTitleTemplate || 'Your headline').replace(/\[city\]/gi, 'Bangalore')}</p>
+                            <p className="mt-2 text-sm text-white/75 leading-relaxed">{content.home.heroSubtitle || 'Your subtitle'}</p>
+                            <span className="mt-4 inline-flex h-9 items-center rounded-lg bg-white px-3.5 text-xs font-semibold text-brand">Find a bike</span>
+                        </div>
+                    </Panel>
+                </div>
+            )}
+
+            {activeSection === 'sections' && (
+                <div className="space-y-6">
+                    <Panel>
+                        <PanelHeader title="Why Ride With Us (Value Props)" description="Edit the middle feature section heading and the 4 highlight cards." />
+                        <div className="px-5 sm:px-6 pb-6 space-y-5">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <Field label="Section Badge" htmlFor="vp-badge">
+                                    <input id="vp-badge" type="text" value={content.homeSections.valuePropsBadge} onChange={(e) => setContent(prev => ({ ...prev, homeSections: { ...prev.homeSections, valuePropsBadge: e.target.value } }))} className={inputCls} />
+                                </Field>
+                                <Field label="Section Heading" htmlFor="vp-title">
+                                    <input id="vp-title" type="text" value={content.homeSections.valuePropsTitle} onChange={(e) => setContent(prev => ({ ...prev, homeSections: { ...prev.homeSections, valuePropsTitle: e.target.value } }))} className={inputCls} />
+                                </Field>
+                            </div>
+                            <Field label="Section Subtitle" htmlFor="vp-sub">
+                                <input id="vp-sub" type="text" value={content.homeSections.valuePropsSubtitle} onChange={(e) => setContent(prev => ({ ...prev, homeSections: { ...prev.homeSections, valuePropsSubtitle: e.target.value } }))} className={inputCls} />
+                            </Field>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+                                {content.homeSections.valuePropsCards.map((card, idx) => (
+                                    <div key={card.id} className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-3">
+                                        <div className="flex items-center justify-between">
+                                            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Card {idx + 1}</span>
+                                            <span className="font-mono text-[11px] text-slate-400">{card.id}</span>
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-2.5">
+                                            <input
+                                                type="text"
+                                                value={card.title}
+                                                onChange={(e) => setContent(prev => ({
+                                                    ...prev,
+                                                    homeSections: {
+                                                        ...prev.homeSections,
+                                                        valuePropsCards: prev.homeSections.valuePropsCards.map((c, i) => i === idx ? { ...c, title: e.target.value } : c),
+                                                    },
+                                                }))}
+                                                placeholder="Card title"
+                                                className={`${inputCls} !py-1.5 !text-xs`}
+                                            />
+                                            <input
+                                                type="text"
+                                                value={card.tag}
+                                                onChange={(e) => setContent(prev => ({
+                                                    ...prev,
+                                                    homeSections: {
+                                                        ...prev.homeSections,
+                                                        valuePropsCards: prev.homeSections.valuePropsCards.map((c, i) => i === idx ? { ...c, tag: e.target.value } : c),
+                                                    },
+                                                }))}
+                                                placeholder="Badge tag"
+                                                className={`${inputCls} !py-1.5 !text-xs`}
+                                            />
+                                        </div>
+                                        <textarea
+                                            rows={2}
+                                            value={card.description}
+                                            onChange={(e) => setContent(prev => ({
+                                                ...prev,
+                                                homeSections: {
+                                                    ...prev.homeSections,
+                                                    valuePropsCards: prev.homeSections.valuePropsCards.map((c, i) => i === idx ? { ...c, description: e.target.value } : c),
+                                                },
+                                            }))}
+                                            placeholder="Card description"
+                                            className={`${textareaCls} !text-xs`}
+                                        />
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </Panel>
+
+                    <Panel>
+                        <PanelHeader title="Mobile App Promo Banner" description="Control visibility, copy, and store download links for the mobile app banner." />
+                        <div className="px-5 sm:px-6 pb-6 space-y-5">
+                            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={content.homeSections.showAppPromo}
+                                    onChange={(e) => setContent(prev => ({ ...prev, homeSections: { ...prev.homeSections, showAppPromo: e.target.checked } }))}
+                                    className="rounded border-slate-300 text-brand focus:ring-brand"
+                                />
+                                Show Mobile App Promo Section on Home Page
+                            </label>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <Field label="Badge Label" htmlFor="app-badge">
+                                    <input id="app-badge" type="text" value={content.homeSections.appPromoBadge} onChange={(e) => setContent(prev => ({ ...prev, homeSections: { ...prev.homeSections, appPromoBadge: e.target.value } }))} className={inputCls} />
+                                </Field>
+                                <Field label="Banner Title" htmlFor="app-title">
+                                    <input id="app-title" type="text" value={content.homeSections.appPromoTitle} onChange={(e) => setContent(prev => ({ ...prev, homeSections: { ...prev.homeSections, appPromoTitle: e.target.value } }))} className={inputCls} />
+                                </Field>
+                            </div>
+                            <Field label="Banner Description" htmlFor="app-sub">
+                                <textarea id="app-sub" rows={2} value={content.homeSections.appPromoSubtitle} onChange={(e) => setContent(prev => ({ ...prev, homeSections: { ...prev.homeSections, appPromoSubtitle: e.target.value } }))} className={textareaCls} />
+                            </Field>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <Field label="Google Play URL (optional)" htmlFor="app-play" hint="Leave empty for Coming Soon alert.">
+                                    <input id="app-play" type="url" value={content.homeSections.playStoreUrl} onChange={(e) => setContent(prev => ({ ...prev, homeSections: { ...prev.homeSections, playStoreUrl: e.target.value } }))} placeholder="https://play.google.com/store/apps/..." className={inputCls} />
+                                </Field>
+                                <Field label="Apple App Store URL (optional)" htmlFor="app-ios" hint="Leave empty for Coming Soon alert.">
+                                    <input id="app-ios" type="url" value={content.homeSections.appStoreUrl} onChange={(e) => setContent(prev => ({ ...prev, homeSections: { ...prev.homeSections, appStoreUrl: e.target.value } }))} placeholder="https://apps.apple.com/app/..." className={inputCls} />
+                                </Field>
+                            </div>
+                        </div>
+                    </Panel>
+                </div>
+            )}
+
+            {activeSection === 'header' && (
+                <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
+                    <Panel className="lg:col-span-3">
+                        <PanelHeader title="Header & Navigation" description="Customize top-bar branding, buttons, and visible menu items." />
+                        <div className="px-5 sm:px-6 pb-6 space-y-5">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <Field label="Brand Name" htmlFor="hdr-brand">
+                                    <input id="hdr-brand" type="text" value={content.header.brandName} onChange={(e) => setContent(prev => ({ ...prev, header: { ...prev.header, brandName: e.target.value } }))} className={inputCls} />
+                                </Field>
+                                <Field label="Brand Tagline" htmlFor="hdr-tagline">
+                                    <input id="hdr-tagline" type="text" value={content.header.brandTagline} onChange={(e) => setContent(prev => ({ ...prev, header: { ...prev.header, brandTagline: e.target.value } }))} className={inputCls} />
+                                </Field>
+                                <Field label="Primary CTA Button" htmlFor="hdr-cta">
+                                    <input id="hdr-cta" type="text" value={content.header.ctaLabel} onChange={(e) => setContent(prev => ({ ...prev, header: { ...prev.header, ctaLabel: e.target.value } }))} className={inputCls} />
+                                </Field>
+                                <Field label="Portal Button Label" htmlFor="hdr-portal">
+                                    <input id="hdr-portal" type="text" value={content.header.portalLabel} onChange={(e) => setContent(prev => ({ ...prev, header: { ...prev.header, portalLabel: e.target.value } }))} className={inputCls} />
+                                </Field>
+                            </div>
+
+                            <div className="flex flex-wrap gap-6 pt-1">
+                                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        checked={content.header.showCitySelector}
+                                        onChange={(e) => setContent(prev => ({ ...prev, header: { ...prev.header, showCitySelector: e.target.checked } }))}
+                                        className="rounded border-slate-300 text-brand focus:ring-brand"
+                                    />
+                                    Show City Selector in Header
+                                </label>
+                                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        checked={content.header.showPortalAccess}
+                                        onChange={(e) => setContent(prev => ({ ...prev, header: { ...prev.header, showPortalAccess: e.target.checked } }))}
+                                        className="rounded border-slate-300 text-brand focus:ring-brand"
+                                    />
+                                    Show Portal Access Button
+                                </label>
+                            </div>
+
+                            {renderNavEditor('Top Navigation Links', content.header.navLinks, 'header', 'navLinks')}
+                        </div>
+                    </Panel>
+
+                    <Panel className="lg:col-span-2">
+                        <PanelHeader title="Header Preview" description="Live top-bar layout preview" />
+                        <div className="mx-5 sm:mx-6 mb-6 rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+                            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                                <div>
+                                    <div className="text-sm font-extrabold text-slate-900">{content.header.brandName}</div>
+                                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{content.header.brandTagline}</div>
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                    {content.header.showCitySelector && <span className="px-2 py-1 rounded-full bg-slate-100 text-[10px] font-bold text-slate-700">Bangalore</span>}
+                                    {content.header.showPortalAccess && <span className="px-2 py-1 rounded-full border border-slate-200 text-[10px] font-bold text-slate-700">{content.header.portalLabel}</span>}
+                                    <span className="px-2.5 py-1 rounded-full bg-brand text-white text-[10px] font-bold">{content.header.ctaLabel} →</span>
+                                </div>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                                {content.header.navLinks.filter(l => l.visible).map(l => (
+                                    <span key={l.id} className="px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200 text-[11px] font-semibold text-slate-700">{l.label}</span>
+                                ))}
+                            </div>
+                        </div>
+                    </Panel>
+                </div>
+            )}
+
+            {activeSection === 'footer' && (
+                <div className="space-y-6">
+                    <Panel>
+                        <PanelHeader title="Footer Banner & Brand Details" description="Control the bottom call-to-action banner, company bio, address, and legal notice." />
+                        <div className="px-5 sm:px-6 pb-6 space-y-5">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                                <Field label="CTA Banner Title" htmlFor="ftr-cta-title">
+                                    <input id="ftr-cta-title" type="text" value={content.footer.ctaTitle} onChange={(e) => setContent(prev => ({ ...prev, footer: { ...prev.footer, ctaTitle: e.target.value } }))} className={inputCls} />
+                                </Field>
+                                <Field label="CTA Button Label" htmlFor="ftr-cta-btn">
+                                    <input id="ftr-cta-btn" type="text" value={content.footer.ctaButtonLabel} onChange={(e) => setContent(prev => ({ ...prev, footer: { ...prev.footer, ctaButtonLabel: e.target.value } }))} className={inputCls} />
+                                </Field>
+                                <Field label="Brand Tagline" htmlFor="ftr-tagline">
+                                    <input id="ftr-tagline" type="text" value={content.footer.brandTagline} onChange={(e) => setContent(prev => ({ ...prev, footer: { ...prev.footer, brandTagline: e.target.value } }))} className={inputCls} />
+                                </Field>
+                            </div>
+                            <Field label="CTA Banner Subtitle" htmlFor="ftr-cta-sub" hint="Leave empty to automatically list active Bangalore pickup hubs.">
+                                <input id="ftr-cta-sub" type="text" value={content.footer.ctaSubtitle} onChange={(e) => setContent(prev => ({ ...prev, footer: { ...prev.footer, ctaSubtitle: e.target.value } }))} className={inputCls} />
+                            </Field>
+                            <Field label="Footer Brand Description" htmlFor="ftr-desc">
+                                <textarea id="ftr-desc" rows={3} value={content.footer.description} onChange={(e) => setContent(prev => ({ ...prev, footer: { ...prev.footer, description: e.target.value } }))} className={textareaCls} />
+                            </Field>
+                            <Field label="Registered Address" htmlFor="ftr-addr">
+                                <input id="ftr-addr" type="text" value={content.footer.address} onChange={(e) => setContent(prev => ({ ...prev, footer: { ...prev.footer, address: e.target.value } }))} className={inputCls} />
+                            </Field>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <Field label="Copyright Text" htmlFor="ftr-copy">
+                                    <input id="ftr-copy" type="text" value={content.footer.copyrightText} onChange={(e) => setContent(prev => ({ ...prev, footer: { ...prev.footer, copyrightText: e.target.value } }))} className={inputCls} />
+                                </Field>
+                                <Field label="GSTIN Number" htmlFor="ftr-gst">
+                                    <input id="ftr-gst" type="text" value={content.footer.gstNumber} onChange={(e) => setContent(prev => ({ ...prev, footer: { ...prev.footer, gstNumber: e.target.value } }))} className={inputCls} />
+                                </Field>
+                            </div>
+                            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={content.footer.showAdminLinks}
+                                    onChange={(e) => setContent(prev => ({ ...prev, footer: { ...prev.footer, showAdminLinks: e.target.checked } }))}
+                                    className="rounded border-slate-300 text-brand focus:ring-brand"
+                                />
+                                Show Admin & Manager login links in footer bar
+                            </label>
+                        </div>
+                    </Panel>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                        <Panel>
+                            <div className="p-5">
+                                {renderNavEditor('For Riders Links', content.footer.riderLinks, 'footer', 'riderLinks')}
+                            </div>
+                        </Panel>
+                        <Panel>
+                            <div className="p-5">
+                                {renderNavEditor('Company Links', content.footer.companyLinks, 'footer', 'companyLinks')}
+                            </div>
+                        </Panel>
+                        <Panel>
+                            <div className="p-5">
+                                {renderNavEditor('Legal Links', content.footer.legalLinks, 'footer', 'legalLinks')}
+                            </div>
+                        </Panel>
+                    </div>
+
+                    <Panel>
+                        <PanelHeader title="Live Footer Preview" description="Approximate appearance of your dark footer bar" />
+                        <div className="mx-5 sm:mx-6 mb-6 rounded-2xl bg-[#04241C] text-slate-200 p-6 space-y-5">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-4">
+                                <div>
+                                    <p className="text-base font-extrabold text-white">{content.footer.ctaTitle}</p>
+                                    <p className="text-xs text-slate-300 mt-0.5">{content.footer.ctaSubtitle || 'Auto-lists active pickup hubs'}</p>
+                                </div>
+                                <span className="inline-flex items-center px-4 py-2 rounded-full bg-emerald-500 text-[#04241C] text-xs font-bold shrink-0">
+                                    {content.footer.ctaButtonLabel} →
+                                </span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                                <div>
+                                    <p className="font-bold text-emerald-300 uppercase tracking-wider text-[10px] mb-1.5">{content.footer.brandTagline}</p>
+                                    <p className="text-slate-300 line-clamp-2">{content.footer.description}</p>
+                                </div>
+                                <div>
+                                    <p className="font-bold text-emerald-300 uppercase tracking-wider text-[10px] mb-1.5">For Riders</p>
+                                    <p className="text-slate-300">{content.footer.riderLinks.filter(l => l.visible).map(l => l.label).join(' · ') || 'None'}</p>
+                                </div>
+                                <div>
+                                    <p className="font-bold text-emerald-300 uppercase tracking-wider text-[10px] mb-1.5">Company</p>
+                                    <p className="text-slate-300">{content.footer.companyLinks.filter(l => l.visible).map(l => l.label).join(' · ') || 'None'}</p>
+                                </div>
+                            </div>
+                            <div className="border-t border-white/10 pt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                                <span>© {new Date().getFullYear()} {content.footer.copyrightText}{content.footer.gstNumber ? ` · GSTIN ${content.footer.gstNumber}` : ''}</span>
+                                <span>{content.footer.legalLinks.filter(l => l.visible).map(l => l.label).join(' · ')}{content.footer.showAdminLinks ? ' | Admin · Manager' : ''}</span>
+                            </div>
+                        </div>
+                    </Panel>
+                </div>
+            )}
+
+            {activeSection === 'social' && (
+                <Panel>
+                    <PanelHeader title="Social Media Links" description="Manage your official social profiles and toggle visibility in the footer." />
+                    <div className="px-5 sm:px-6 pb-6 space-y-4">
+                        {([
+                            { key: 'facebook', label: 'Facebook URL', placeholder: 'https://facebook.com/roadrobos' },
+                            { key: 'instagram', label: 'Instagram URL', placeholder: 'https://instagram.com/roadrobos' },
+                            { key: 'youtube', label: 'YouTube URL', placeholder: 'https://youtube.com/@roadrobos' },
+                            { key: 'whatsapp', label: 'WhatsApp URL (optional)', placeholder: 'Leave blank to use Contact Phone' },
+                        ] as const).map(item => (
+                            <div key={item.key} className="flex flex-col sm:flex-row sm:items-center gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/40">
+                                <div className="w-40 shrink-0">
+                                    <span className="text-xs font-bold text-slate-700">{item.label}</span>
+                                </div>
+                                <input
+                                    type="url"
+                                    value={content.social[item.key].url}
+                                    onChange={(e) => setContent(prev => ({
+                                        ...prev,
+                                        social: {
+                                            ...prev.social,
+                                            [item.key]: { ...prev.social[item.key], url: e.target.value },
+                                        },
+                                    }))}
+                                    placeholder={item.placeholder}
+                                    className={`${inputCls} flex-1`}
+                                />
+                                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer shrink-0">
+                                    <input
+                                        type="checkbox"
+                                        checked={content.social[item.key].enabled}
+                                        onChange={(e) => setContent(prev => ({
+                                            ...prev,
+                                            social: {
+                                                ...prev.social,
+                                                [item.key]: { ...prev.social[item.key], enabled: e.target.checked },
+                                            },
+                                        }))}
+                                        className="rounded border-slate-300 text-brand focus:ring-brand"
+                                    />
+                                    Enabled
+                                </label>
+                            </div>
+                        ))}
+                    </div>
+                </Panel>
+            )}
+
+            {activeSection === 'contact' && (
+                <Panel>
+                    <PanelHeader title="Contact Information" description="Public support email and phone number shown in the footer and contact pages." />
+                    <div className="px-5 sm:px-6 pb-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <Field label="Support Email" htmlFor="cnt-email">
+                            <input
+                                id="cnt-email"
+                                type="email"
+                                value={content.contact.email}
+                                onChange={(e) => setContent(prev => ({ ...prev, contact: { ...prev.contact, email: e.target.value } }))}
+                                className={inputCls}
+                            />
+                        </Field>
+                        <Field label="Support Phone" htmlFor="cnt-phone">
+                            <input
+                                id="cnt-phone"
+                                type="text"
+                                value={content.contact.phone}
+                                onChange={(e) => setContent(prev => ({ ...prev, contact: { ...prev.contact, phone: e.target.value } }))}
+                                className={inputCls}
+                            />
+                        </Field>
+                    </div>
+                </Panel>
+            )}
 
             <div className="sticky bottom-4 z-10 mt-6 flex items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white/95 backdrop-blur px-5 py-3.5 shadow-lg">
                 <p className="text-sm">
-                    {saveStatus === 'success' && <span className="text-emerald-700 font-medium">Published — the home page is updated.</span>}
+                    {saveStatus === 'success' && <span className="text-emerald-700 font-medium">Published — website content updated live.</span>}
                     {saveStatus === 'error' && <span className="text-rose-600 font-medium">Couldn't publish. Check your admin permissions and try again.</span>}
                     {saveStatus === 'idle' && <span className="text-slate-500">{isDirty ? 'You have unpublished changes.' : 'Everything is published.'}</span>}
                 </p>
                 <div className="flex gap-2">
-                    {isDirty && <Button variant="ghost" onClick={() => setContent(siteContent)} disabled={isSaving}>Discard</Button>}
+                    {isDirty && <Button variant="ghost" onClick={() => setContent(mergeSiteContent(siteContent))} disabled={isSaving}>Discard</Button>}
                     <Button onClick={handleSave} disabled={isSaving || !isDirty}>{isSaving ? <><Spinner className="w-4 h-4 border-white/30 border-t-white" /> Publishing…</> : 'Publish changes'}</Button>
                 </div>
             </div>

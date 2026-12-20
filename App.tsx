@@ -15,7 +15,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 
 import { type Bike, type BikeUnit, type SearchParams, type BookingDetails, type AdminUser, type Offer, type Review, type Enquiry, type Transaction, type Employee, type SiteContent, type Application, type PickupLocation } from './types';
 import { getDeposit } from './src/utils/pricing';
-import { initialSiteContent, jobOpenings, initialAdminUsers, offersData, bikes as constantsBikes, pickupLocations as constantsLocations } from './constants';
+import { initialSiteContent, mergeSiteContent, jobOpenings, initialAdminUsers, offersData, bikes as constantsBikes, pickupLocations as constantsLocations } from './constants';
 import api from './src/api';
 import { type View, getViewFromPath, VIEW_TO_PATH, VIEW_TITLES } from './src/routes';
 import {
@@ -179,7 +179,7 @@ const App: React.FC = () => {
         }
         if (fetchedReviews) setReviews(fetchedReviews);
         if (fetchedSiteContent && Object.keys(fetchedSiteContent).length > 0) {
-          setSiteContent(fetchedSiteContent);
+          setSiteContent(mergeSiteContent(fetchedSiteContent));
         }
       } catch (error) {
         console.error("Failed to fetch public data", error);
@@ -201,6 +201,16 @@ const App: React.FC = () => {
         }
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'bikes' }, () => { refreshBikes(); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'site_content' }, async () => {
+        try {
+          const updatedContent = await api.admin.getSiteContent();
+          if (updatedContent && Object.keys(updatedContent).length > 0) {
+            setSiteContent(mergeSiteContent(updatedContent));
+          }
+        } catch (err) {
+          console.error('Failed to sync site content', err);
+        }
+      })
       .subscribe();
 
     // Backup for when Realtime is disconnected: re-check every minute and
@@ -514,11 +524,11 @@ const App: React.FC = () => {
               heroTitleTemplate={siteContent.home.heroTitleTemplate}
               heroSubtitle={siteContent.home.heroSubtitle}
             />
-            <ValueProps />
+            <ValueProps content={siteContent.homeSections} />
             <FeaturedFleet bikes={bikes} onSelectBike={handleSelectBike} city={selectedCity} />
             <Locations pickupLocations={locations} />
             <Reviews reviews={reviews} />
-            <AppPromo />
+            <AppPromo content={siteContent.homeSections} />
           </>
         );
     }
@@ -648,6 +658,7 @@ const App: React.FC = () => {
           onGoToFleet={handleGoToFleet}
           isAdminLoggedIn={isAdminLoggedIn || isManagerLoggedIn || isServiceManagerLoggedIn}
           onLogout={handleLogout}
+          siteContent={siteContent}
         />
         <main className={view !== 'home' ? 'pt-20 min-h-[70vh]' : ''}>
           {renderPublicContent()}
@@ -669,6 +680,7 @@ const App: React.FC = () => {
           contactEmail={siteContent.contact.email}
           contactPhone={siteContent.contact.phone}
           pickupHubs={liveHubNames}
+          siteContent={siteContent}
         />
 
         <WelcomeModal

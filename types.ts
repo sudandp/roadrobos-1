@@ -323,14 +323,73 @@ export interface Transaction {
   utr?: string;
 }
 
+export interface SiteNavLinkConfig {
+  id: string;
+  label: string;
+  visible: boolean;
+}
+
+export interface SiteSocialLinkConfig {
+  url: string;
+  enabled: boolean;
+}
+
+export interface SiteValuePropCard {
+  id: string;
+  title: string;
+  tag: string;
+  description: string;
+}
+
 export interface SiteContent {
   home: {
     heroTitleTemplate: string;
     heroSubtitle: string;
   };
+  homeSections: {
+    valuePropsBadge: string;
+    valuePropsTitle: string;
+    valuePropsSubtitle: string;
+    valuePropsCards: SiteValuePropCard[];
+    showAppPromo: boolean;
+    appPromoBadge: string;
+    appPromoTitle: string;
+    appPromoSubtitle: string;
+    playStoreUrl: string;
+    appStoreUrl: string;
+  };
   contact: {
     email: string;
     phone: string;
+  };
+  header: {
+    brandName: string;
+    brandTagline: string;
+    ctaLabel: string;
+    portalLabel: string;
+    showCitySelector: boolean;
+    showPortalAccess: boolean;
+    navLinks: SiteNavLinkConfig[];
+  };
+  footer: {
+    ctaTitle: string;
+    ctaSubtitle: string;
+    ctaButtonLabel: string;
+    brandTagline: string;
+    description: string;
+    address: string;
+    copyrightText: string;
+    gstNumber: string;
+    showAdminLinks: boolean;
+    riderLinks: SiteNavLinkConfig[];
+    companyLinks: SiteNavLinkConfig[];
+    legalLinks: SiteNavLinkConfig[];
+  };
+  social: {
+    facebook: SiteSocialLinkConfig;
+    instagram: SiteSocialLinkConfig;
+    youtube: SiteSocialLinkConfig;
+    whatsapp: SiteSocialLinkConfig;
   };
 }
 
