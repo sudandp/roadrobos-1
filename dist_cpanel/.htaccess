@@ -1,21 +1,30 @@
 # ============================================================
-# RoAd RoBo's — cPanel .htaccess
-# Handles SPA routing + performance + security headers
+# RoAd RoBo's — cPanel .htaccess (Phase 4 Production Config)
+# Zero DirectorySlash 301s, WWW->non-WWW 301, genuine 404s, UTF-8 llms.txt
 # ============================================================
 
 Options -Indexes
+DirectorySlash Off
 ErrorDocument 404 /404.html
 
-# ── HTTPS Redirect ──────────────────────────────────────────
-<IfModule mod_rewrite.c>
-  RewriteEngine On
-  RewriteCond %{HTTPS} off
-  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
-</IfModule>
+# ── Ensure UTF-8 for llms.txt ───────────────────────────────
+<Files "llms.txt">
+  ForceType "text/plain; charset=UTF-8"
+  <IfModule mod_headers.c>
+    Header set Content-Type "text/plain; charset=UTF-8"
+  </IfModule>
+</Files>
 
-# ── Canonical 301 Redirects for Legacy Aliases ──────────────
 <IfModule mod_rewrite.c>
   RewriteEngine On
+  RewriteBase /
+
+  # 1. Force HTTPS + non-WWW (www.roadrobos.com -> https://roadrobos.com)
+  RewriteCond %{HTTPS} off [OR]
+  RewriteCond %{HTTP_HOST} ^www\.roadrobos\.com$ [NC]
+  RewriteRule ^ https://roadrobos.com%{REQUEST_URI} [L,R=301]
+
+  # 2. Permanent 301 redirects for legacy aliases
   RewriteRule ^our-fleet/?$ /fleet [R=301,L]
   RewriteRule ^deals-and-offers/?$ /deals [R=301,L]
   RewriteRule ^tariff/?$ /pricing [R=301,L]
@@ -23,16 +32,25 @@ ErrorDocument 404 /404.html
   RewriteRule ^faqs/?$ /faq [R=301,L]
   RewriteRule ^about-us/?$ /about [R=301,L]
   RewriteRule ^contact-us/?$ /contact [R=301,L]
-</IfModule>
 
-# ── SPA / React Router fallback ─────────────────────────────
-<IfModule mod_rewrite.c>
-  RewriteEngine On
-  RewriteBase /
-  RewriteRule ^index\.html$ - [L]
+  # 3. Normalize trailing slash on non-root URLs (301 /slug/ -> /slug)
   RewriteCond %{REQUEST_FILENAME} !-f
-  RewriteCond %{REQUEST_FILENAME} !-d
-  RewriteRule . /index.html [L]
+  RewriteRule ^(.+)/$ https://roadrobos.com/$1 [R=301,L]
+
+  # 4. Serve existing static files directly (assets, favicon, sitemap.xml, robots.txt, llms.txt, google*.html)
+  RewriteCond %{REQUEST_FILENAME} -f
+  RewriteRule ^ - [L]
+
+  # 5. Serve pre-rendered static HTML for all 66 public routes + private noindex shells (direct HTTP 200)
+  RewriteCond %{REQUEST_URI} ^/(.+)$
+  RewriteCond %{DOCUMENT_ROOT}/_prerender/%1.html -f
+  RewriteRule ^(.+)$ /_prerender/$1.html [L]
+
+  # 6. Known dynamic SPA routes (direct HTTP 200 to index.html)
+  RewriteRule ^(booking|confirmation|search|bike|admin|admin-login|admin-dashboard|manager|manager-login|portal-access|portals|service|login|loading)/?$ /index.html [L]
+
+  # 7. Everything else is a genuine HTTP 404 (prevents soft 404s)
+  RewriteRule ^ - [R=404,L]
 </IfModule>
 
 # ── Cache Control ───────────────────────────────────────────
@@ -61,25 +79,5 @@ ErrorDocument 404 /404.html
 
 # ── Compression ─────────────────────────────────────────────
 <IfModule mod_deflate.c>
-  AddOutputFilterByType DEFLATE text/html text/plain text/xml text/css
-  AddOutputFilterByType DEFLATE text/javascript application/javascript application/json
-  AddOutputFilterByType DEFLATE image/svg+xml font/woff font/woff2
-</IfModule>
-
-# ── Security Headers ────────────────────────────────────────
-<IfModule mod_headers.c>
-  Header always set X-Content-Type-Options "nosniff"
-  Header always set X-Frame-Options "SAMEORIGIN"
-  Header always set Referrer-Policy "strict-origin-when-cross-origin"
-  Header always set Strict-Transport-Security "max-age=31536000"
-  Header always set Permissions-Policy "camera=(self), microphone=(), geolocation=(self)"
-</IfModule>
-
-# ── MIME Types ──────────────────────────────────────────────
-<IfModule mod_mime.c>
-  AddType application/javascript .js .mjs
-  AddType text/css .css
-  AddType image/webp .webp
-  AddType font/woff2 .woff2
-  AddType font/woff .woff
+  AddOutputFilterByType DEFLATE text/html text/plain text/xml text/css application/javascript application/json image/svg+xml
 </IfModule>

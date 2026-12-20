@@ -608,9 +608,9 @@ export const initialSiteContent: SiteContent = {
     ctaButtonLabel: 'Explore Bikes',
     brandTagline: 'Ride Smart, Rent Easy',
     description: "RoAd RoBo's offers safe, reliable, and affordable two-wheeler rentals across Bangalore. Ride at your own pace with flexible hourly, daily, and monthly plans.",
-    address: 'No. 42, 100 Feet Road, Koramangala 4th Block, Bengaluru, Karnataka 560034',
-    copyrightText: "RoAd RoBo's. All rights reserved.",
-    gstNumber: '29AAACR1234F1Z5',
+    address: '13 & 14, Horamavu Agara Village, Kalyan Nagar, Babusapalya, Bengaluru - 560043',
+    copyrightText: "Sebchris Mobility Pvt. Ltd. (RoAd RoBo's). All rights reserved.",
+    gstNumber: '29ABRCS0299J1ZH',
     showAdminLinks: true,
     riderLinks: [
       { id: 'fleet', label: 'Browse Fleet', visible: true },

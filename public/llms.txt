@@ -1,31 +1,45 @@
-# RoAd RoBo's — Bike & EV Scooter Rentals in Bangalore
+# RoAd RoBo's - Bike & EV Scooter Rentals in Bangalore
 
 > RoAd RoBo's (https://roadrobos.com/) provides hourly, daily, weekly, and monthly electric scooter (EV) and petrol two-wheeler rentals across Bengaluru, Karnataka, for everyday commuters and independent delivery riders.
+> Note: llms.txt is an optional AI discovery resource and not a guaranteed search ranking mechanism.
 
 ## Verified Business Facts
 - **Brand:** RoAd RoBo's (Sebchris Mobility Pvt. Ltd.)
+- **GSTIN:** 29ABRCS0299J1ZH
 - **City:** Bengaluru (Bangalore), Karnataka, India
 - **Contact Email:** chris@roadrobos.com
 - **Support Phone:** +91-9844991225
-- **Primary Hubs:**
-  - **Babusapalya Hub:** 13 & 14, Post, K.R. Puram Hobli, Horamavu Agara, Kalyan Nagar, Bengaluru, Karnataka 560113
-  - **Shivajinagar Hub:** Near Commercial Street & Russell Market, Shivajinagar, Bengaluru, Karnataka 560001
-  - **Additional Hubs:** Koramangala, Jayanagar, Ejipura, Kanakapura Road
+- **Active Physical Pickup Hubs:**
+  - **Babusapalya Hub:** 13 & 14, Horamavu Agara Village, Kalyan Nagar, Babusapalya, Bengaluru, Karnataka (PIN flagged for owner confirmation: 560043 vs 560113)
+  - **Shivajinagar Hub:** Near Commercial Street & Russell Market, Shivajinagar, Bengaluru, Karnataka 560001 (12.9898133, 77.6084483)
+- **Service Coverage Areas (Served from Active Hubs):** KR Puram, Kalyan Nagar, Whitefield, Marathahalli, Indiranagar, HSR Layout, BTM Layout, Electronic City, Hebbal, Yelahanka, Bellandur, Mahadevapura, CV Raman Nagar, MG Road, Silk Board, Bommanahalli, Banashankari, Hoodi, Brookefield
+- **Upcoming / Under-Construction Hubs:** Koramangala (Upcoming), Jayanagar (Upcoming), Ejipura (Under Construction), Kanakapura Road (Under Construction)
 - **Fleet Models:** Zelio Eeva E (Electric), Ather 450X (Electric), Honda Activa 6G (Petrol Scooter), TVS Jupiter 125 (Petrol Scooter), Yamaha MT-15 (Petrol), Royal Enfield Classic 350 (Petrol), BMW G 310 R (Petrol)
-- **Pricing Structure:** Transparent hourly, daily, weekly, and monthly tariffs starting from ₹45/hour (varies by model; live rates shown on https://roadrobos.com/pricing).
+- **Pricing Structure:** Transparent hourly, daily, weekly, and monthly tariffs starting from Rs. 45/hour (varies by model; live rates shown at https://roadrobos.com/pricing).
 
-## Service & Location Pages
-- [Homepage](https://roadrobos.com/): Instant bike & EV scooter booking in Bangalore
+## Core & Service Pages
+- [Homepage](https://roadrobos.com/)
+- [Our Fleet](https://roadrobos.com/fleet)
+- [Pricing & Tariffs](https://roadrobos.com/pricing)
 - [Electric Bike & EV Scooter Rental](https://roadrobos.com/electric-bike-rental-bangalore)
 - [Petrol Bike & Scooter Rental](https://roadrobos.com/petrol-bike-rental-bangalore)
 - [Scooter & Scooty Rental](https://roadrobos.com/scooter-rental-bangalore)
-- [Delivery Bike Rental (Swiggy, Zomato, Zepto, Blinkit, Instamart, Amazon, Flipkart compatible)](https://roadrobos.com/delivery-bike-rental-bangalore)
+- [Delivery Bike Rental](https://roadrobos.com/delivery-bike-rental-bangalore)
 - [Monthly Bike Rental](https://roadrobos.com/monthly-bike-rental-bangalore)
 - [Weekly Bike Rental](https://roadrobos.com/weekly-bike-rental-bangalore)
 - [Daily & Hourly Bike Rental](https://roadrobos.com/daily-bike-rental-bangalore)
 - [Corporate Fleet Rental](https://roadrobos.com/corporate-bike-rental-bangalore)
-- [Pricing & Tariffs](https://roadrobos.com/bike-rental-pricing)
 - [FAQs](https://roadrobos.com/faq)
+
+## AEO Comparison & Informational Guides
+- [EV vs Petrol Rental Bikes in Bangalore](https://roadrobos.com/guides/ev-vs-petrol-rental-bikes-bangalore)
+- [Monthly Bike Rental Cost in Bangalore](https://roadrobos.com/guides/monthly-bike-rental-cost-bangalore)
+- [Best Bikes for Delivery Work in Bangalore](https://roadrobos.com/guides/best-bikes-for-delivery-work-bangalore)
+- [Swiggy & Zomato Delivery Bike Rental Requirements](https://roadrobos.com/guides/swiggy-zomato-delivery-bike-rental-requirements)
+- [EV Charging & Operating Costs in Bangalore](https://roadrobos.com/guides/ev-charging-and-operating-costs-bangalore)
+- [Delivery Rider Earnings vs Rental Expenses](https://roadrobos.com/guides/delivery-rider-earnings-and-rental-expenses)
+- [Bike Rental Documents & Eligibility](https://roadrobos.com/guides/bike-rental-documents-and-eligibility-bangalore)
+- [Insurance, Maintenance & RSA Support](https://roadrobos.com/guides/bike-rental-insurance-maintenance-rsa-support)
 
 ## Important Disclosure
 RoAd RoBo's is an independent two-wheeler rental provider. Delivery rider rental plans are compatible with food, grocery, and e-commerce delivery work (such as Swiggy, Zomato, Blinkit, Zepto, Instamart, Amazon, and Flipkart) and do not imply official partnerships or endorsements by those platforms.

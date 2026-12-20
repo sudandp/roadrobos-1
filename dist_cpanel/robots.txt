@@ -14,33 +14,89 @@ Disallow: /booking
 Disallow: /confirmation
 Disallow: /loading
 Disallow: /login
+Disallow: /search
+Disallow: /404
 
-# Allow major AI search & discovery crawlers for public pages only
-User-agent: GPTBot
-Allow: /
-Disallow: /admin
-Disallow: /manager
-Disallow: /portal-access
-Disallow: /booking
-Disallow: /confirmation
-
+# AI Search Crawlers (public pages allowed; private routes disallowed)
 User-agent: OAI-SearchBot
 Allow: /
 Disallow: /admin
+Disallow: /admin-dashboard
+Disallow: /admin-login
 Disallow: /manager
+Disallow: /manager-login
 Disallow: /portal-access
+Disallow: /portals
+Disallow: /service
 Disallow: /booking
 Disallow: /confirmation
+Disallow: /loading
+Disallow: /login
+Disallow: /search
 
 User-agent: PerplexityBot
 Allow: /
 Disallow: /admin
+Disallow: /admin-dashboard
+Disallow: /admin-login
 Disallow: /manager
+Disallow: /manager-login
 Disallow: /portal-access
+Disallow: /portals
+Disallow: /service
 Disallow: /booking
 Disallow: /confirmation
+Disallow: /loading
+Disallow: /login
+Disallow: /search
+
+# AI Model-Training Crawlers (synced private exclusions; training policy subject to owner preference)
+User-agent: GPTBot
+Allow: /
+Disallow: /admin
+Disallow: /admin-dashboard
+Disallow: /admin-login
+Disallow: /manager
+Disallow: /manager-login
+Disallow: /portal-access
+Disallow: /portals
+Disallow: /service
+Disallow: /booking
+Disallow: /confirmation
+Disallow: /loading
+Disallow: /login
+Disallow: /search
+
+User-agent: ClaudeBot
+Allow: /
+Disallow: /admin
+Disallow: /admin-dashboard
+Disallow: /admin-login
+Disallow: /manager
+Disallow: /manager-login
+Disallow: /portal-access
+Disallow: /portals
+Disallow: /service
+Disallow: /booking
+Disallow: /confirmation
+Disallow: /loading
+Disallow: /login
+Disallow: /search
 
 User-agent: Google-Extended
 Allow: /
+Disallow: /admin
+Disallow: /admin-dashboard
+Disallow: /admin-login
+Disallow: /manager
+Disallow: /manager-login
+Disallow: /portal-access
+Disallow: /portals
+Disallow: /service
+Disallow: /booking
+Disallow: /confirmation
+Disallow: /loading
+Disallow: /login
+Disallow: /search
 
 Sitemap: https://roadrobos.com/sitemap.xml

@@ -376,16 +376,11 @@ const App: React.FC = () => {
     window.addEventListener('popstate', handlePopState);
 
     const currentView = getViewFromPath(window.location.pathname, window.location.hash);
-    const expectedPath = VIEW_TO_PATH[currentView];
-    // Keep ?query and #hash: after Google sign-in they carry the login tokens,
-    // which Supabase reads (and then clears) a moment later.
     const keep = window.location.search + window.location.hash;
-    if (expectedPath && window.location.pathname !== expectedPath && currentView !== 'home') {
-      window.history.replaceState({ view: currentView }, '', expectedPath + keep);
-    } else if (!window.history.state) {
-      window.history.replaceState({ view: currentView }, '', window.location.pathname + keep);
+    // Preserve exact pathname on all SEO landing pages, core routes, and 404s; only seed history state.
+    if (!window.history.state) {
+      window.history.replaceState({ view: currentView, path: window.location.pathname }, '', window.location.pathname + keep);
     }
-    document.title = VIEW_TITLES[currentView] || "RoAd RoBo's - Ride Smart, Rent Easy";
 
     return () => {
       window.removeEventListener('popstate', handlePopState);
