@@ -2,6 +2,7 @@ import React from 'react';
 import { FacebookIcon, InstagramIcon, YoutubeIcon, PhoneIcon, MailIcon, LocationMarkerIcon, ArrowRightIcon, ArrowUpIcon } from './icons/Icons';
 import { COMPANY_INFO, type SiteContent } from '../types';
 import { initialSiteContent } from '../constants';
+import { trackConversionEvent } from '../src/utils/analytics';
 
 interface FooterProps {
     onGoToAbout: () => void;
@@ -115,6 +116,7 @@ const Footer: React.FC<FooterProps> = ({
                             href={whatsappUrl}
                             target="_blank"
                             rel="noopener noreferrer"
+                            onClick={() => trackConversionEvent('whatsapp_click', { location: 'footer_cta' })}
                             className="inline-flex items-center gap-2 border border-white/25 hover:border-emerald-400 hover:bg-white/5 text-white font-bold text-sm px-6 py-3 rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                         >
                             <WhatsAppIcon className="h-4 w-4" /> Chat on WhatsApp
@@ -202,7 +204,7 @@ const Footer: React.FC<FooterProps> = ({
                         <h3 className={headingClass}>Get in Touch</h3>
                         <ul className="space-y-4 text-sm">
                             <li>
-                                <a href={`tel:${contactPhone}`} className={`${linkClass} inline-flex items-center gap-3 group`}>
+                                <a href={`tel:${contactPhone}`} onClick={() => trackConversionEvent('phone_click', { location: 'footer' })} className={`${linkClass} inline-flex items-center gap-3 group`}>
                                     <span className="w-9 h-9 shrink-0 rounded-lg bg-white/10 flex items-center justify-center text-emerald-300 group-hover:bg-emerald-500 group-hover:text-white transition-colors">
                                         <PhoneIcon className="h-4 w-4" />
                                     </span>

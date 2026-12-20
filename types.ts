@@ -347,6 +347,26 @@ export interface SiteHubAddressConfig {
   mapsUrl?: string;
 }
 
+export interface SiteSeoPageOverride {
+  path: string;
+  title?: string;
+  description?: string;
+  noindex?: boolean;
+}
+
+export interface SiteSeoRedirect {
+  from: string;
+  to: string;
+}
+
+export interface SiteSeoConfig {
+  gaMeasurementId?: string;
+  googleSiteVerification?: string;
+  bingSiteVerification?: string;
+  pageOverrides: SiteSeoPageOverride[];
+  redirects: SiteSeoRedirect[];
+}
+
 export interface SiteContent {
   home: {
     heroTitleTemplate: string;
@@ -365,6 +385,7 @@ export interface SiteContent {
     appStoreUrl: string;
   };
   hubAddresses: SiteHubAddressConfig[];
+  seo?: SiteSeoConfig;
   contact: {
     email: string;
     phone: string;

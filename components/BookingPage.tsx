@@ -8,6 +8,7 @@ import api, { paymentAPI, type ServerQuote } from '../src/api';
 import { supabase } from '../src/supabaseClient'; // Import supabase directly
 import { RAZORPAY_KEY_ID } from '../constants';
 import CameraCapture from './CameraCapture';
+import { trackConversionEvent } from '../src/utils/analytics';
 import EmailVerification, { forgetStoredProof, type EmailProof } from './EmailVerification';
 import { type ParsedDocumentData, type OcrDocType } from '../src/utils/ocrEngine';
 import { addressLocality } from '../src/utils/ocrParse';
@@ -1031,6 +1032,7 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
   };
 
   const handleOnlinePayment = async () => {
+    trackConversionEvent('add_payment_info', { payment_type: 'ONLINE', item_id: bike.id, item_name: bike.name, currency: 'INR', value: totalPayable });
     setIsProcessing(true);
     try {
       // 1. Load Razorpay SDK
@@ -1166,6 +1168,7 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
   };
 
   const handleCashBooking = async () => {
+    trackConversionEvent('add_payment_info', { payment_type: 'CASH', item_id: bike.id, item_name: bike.name, currency: 'INR', value: totalPayable });
     setIsProcessing(true);
     try {
       // STEP 1: Upload documents to Supabase Storage

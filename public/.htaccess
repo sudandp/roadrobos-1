@@ -4,12 +4,25 @@
 # ============================================================
 
 Options -Indexes
+ErrorDocument 404 /404.html
 
 # ── HTTPS Redirect ──────────────────────────────────────────
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteCond %{HTTPS} off
   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+</IfModule>
+
+# ── Canonical 301 Redirects for Legacy Aliases ──────────────
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^our-fleet/?$ /fleet [R=301,L]
+  RewriteRule ^deals-and-offers/?$ /deals [R=301,L]
+  RewriteRule ^tariff/?$ /pricing [R=301,L]
+  RewriteRule ^rates/?$ /pricing [R=301,L]
+  RewriteRule ^faqs/?$ /faq [R=301,L]
+  RewriteRule ^about-us/?$ /about [R=301,L]
+  RewriteRule ^contact-us/?$ /contact [R=301,L]
 </IfModule>
 
 # ── SPA / React Router fallback ─────────────────────────────

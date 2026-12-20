@@ -575,6 +575,13 @@ export const initialSiteContent: SiteContent = {
       mapsUrl: ''
     }
   ],
+  seo: {
+    gaMeasurementId: '',
+    googleSiteVerification: '',
+    bingSiteVerification: '',
+    pageOverrides: [],
+    redirects: []
+  },
   contact: {
     email: 'chris@roadrobos.com',
     phone: '+91-9844991225'
@@ -650,6 +657,13 @@ export function mergeSiteContent(raw?: Partial<SiteContent> | null): SiteContent
       const missingDefaults = initialSiteContent.hubAddresses.filter(h => !seen.has(h.hubName.trim().toLowerCase()));
       return [...saved, ...missingDefaults];
     })(),
+    seo: {
+      gaMeasurementId: raw.seo?.gaMeasurementId || '',
+      googleSiteVerification: raw.seo?.googleSiteVerification || '',
+      bingSiteVerification: raw.seo?.bingSiteVerification || '',
+      pageOverrides: raw.seo?.pageOverrides || [],
+      redirects: raw.seo?.redirects || [],
+    },
     contact: { ...initialSiteContent.contact, ...(raw.contact || {}) },
     header: {
       ...initialSiteContent.header,

@@ -1,4 +1,46 @@
 User-agent: *
 Allow: /
 
+# Private, authentication, admin, booking, and checkout routes must not be indexed
+Disallow: /admin
+Disallow: /admin-dashboard
+Disallow: /admin-login
+Disallow: /manager
+Disallow: /manager-login
+Disallow: /portal-access
+Disallow: /portals
+Disallow: /service
+Disallow: /booking
+Disallow: /confirmation
+Disallow: /loading
+Disallow: /login
+
+# Allow major AI search & discovery crawlers for public pages only
+User-agent: GPTBot
+Allow: /
+Disallow: /admin
+Disallow: /manager
+Disallow: /portal-access
+Disallow: /booking
+Disallow: /confirmation
+
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /admin
+Disallow: /manager
+Disallow: /portal-access
+Disallow: /booking
+Disallow: /confirmation
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /admin
+Disallow: /manager
+Disallow: /portal-access
+Disallow: /booking
+Disallow: /confirmation
+
+User-agent: Google-Extended
+Allow: /
+
 Sitemap: https://roadrobos.com/sitemap.xml

@@ -18,6 +18,9 @@ import { getDeposit } from './src/utils/pricing';
 import { initialSiteContent, mergeSiteContent, jobOpenings, initialAdminUsers, offersData, bikes as constantsBikes, pickupLocations as constantsLocations } from './constants';
 import api from './src/api';
 import { type View, getViewFromPath, VIEW_TO_PATH, VIEW_TITLES } from './src/routes';
+import { getSeoPageByPath } from './src/seo/seoPages';
+import { getLocalizedSeoByPath } from './src/seo/i18nSeo';
+import { initAnalytics, trackPageView, trackConversionEvent } from './src/utils/analytics';
 import {
   readGuestRiderProfile,
   saveGuestBookingRecord,
@@ -50,6 +53,7 @@ const ManagerDashboard = lazy(() => import('./components/ManagerDashboard'));
 const ServiceManagerDashboard = lazy(() => import('./components/ServiceManagerDashboard'));
 const CareersPage = lazy(() => import('./components/CareersPage'));
 const FleetPage = lazy(() => import('./components/FleetPage'));
+const SeoLandingPage = lazy(() => import('./components/SeoLandingPage'));
 const PortalAccessPage = lazy(() => import('./components/PortalAccessPage'));
 
 // Older Zelio rows stored the top speed in the cc field; show "Unlimited km" instead.
@@ -96,6 +100,9 @@ const App: React.FC = () => {
     }
     return 'home';
   });
+  const [currentPath, setCurrentPath] = useState<string>(() =>
+    typeof window !== 'undefined' ? (window.location.pathname || '/') : '/'
+  );
   const [selectedCity, setSelectedCity] = useState('Bangalore');
   const [searchParams, setSearchParams] = useState<SearchParams | null>(() => readSessionState<SearchParams>('rr_searchParams'));
   const [selectedBike, setSelectedBike] = useState<Bike | null>(() => readSessionState<Bike>('rr_selectedBike'));
@@ -268,22 +275,101 @@ const App: React.FC = () => {
   // Sync URL history and title
   const navigateTo = useCallback((targetView: View, updateHistory = true) => {
     setView(targetView);
+    const newPath = VIEW_TO_PATH[targetView] || '/';
+    setCurrentPath(newPath);
     if (updateHistory && typeof window !== 'undefined') {
-      const newPath = VIEW_TO_PATH[targetView] || '/';
       if (window.location.pathname !== newPath) {
         window.history.pushState({ view: targetView }, '', newPath);
       }
-      document.title = VIEW_TITLES[targetView] || "RoAd RoBo's - Ride Smart, Rent Easy";
+      document.title = VIEW_TITLES[targetView] || "Bike Rental in Bangalore | EV, Petrol & Delivery Bikes";
     }
     window.scrollTo(0, 0);
   }, []);
 
+  const navigateToPath = useCallback((path: string) => {
+    const clean = path.startsWith('/') ? path : `/${path}`;
+    const targetView = getViewFromPath(clean);
+    setCurrentPath(clean);
+    setView(targetView);
+    if (typeof window !== 'undefined') {
+      if (window.location.pathname !== clean) {
+        window.history.pushState({ view: targetView, path: clean }, '', clean);
+      }
+    }
+    window.scrollTo(0, 0);
+  }, []);
+
+  // Initialize GA4 & webmaster verification tags when configured
+  useEffect(() => {
+    const seo = siteContent.seo;
+    initAnalytics(seo?.gaMeasurementId);
+    const setMeta = (name: string, val?: string) => {
+      const clean = (val || '').trim();
+      if (!clean) return;
+      let el = document.querySelector(`meta[name="${name}"]`) as HTMLMetaElement | null;
+      if (!el) {
+        el = document.createElement('meta');
+        el.name = name;
+        document.head.appendChild(el);
+      }
+      el.content = clean;
+    };
+    setMeta('google-site-verification', seo?.googleSiteVerification);
+    setMeta('msvalidate.01', seo?.bingSiteVerification);
+  }, [siteContent.seo]);
+
+  // Keep <title>, <meta name="description">, robots, canonical, and <html lang> in sync
+  useEffect(() => {
+    const PRIVATE_VIEWS: View[] = ['login', 'managerLogin', 'portalAccess', 'adminDashboard', 'managerDashboard', 'serviceManagerDashboard', 'booking', 'confirmation', 'searchResults', 'notFound'];
+    const cleanPath = (currentPath || '/').toLowerCase().replace(/\/$/, '') || '/';
+    const redirectMatch = siteContent.seo?.redirects?.find(r => r.from.trim().toLowerCase() === cleanPath);
+    if (redirectMatch && redirectMatch.to && redirectMatch.to !== cleanPath) {
+      navigateToPath(redirectMatch.to);
+      return;
+    }
+
+    const seoPage = view === 'seoLanding' ? (getSeoPageByPath(currentPath) || getLocalizedSeoByPath(currentPath)) : null;
+    const override = siteContent.seo?.pageOverrides?.find(o => o.path.trim().toLowerCase() === (seoPage?.path || VIEW_TO_PATH[view] || '/'));
+    const nextTitle = override?.title?.trim() || seoPage?.title || VIEW_TITLES[view] || "Bike Rental in Bangalore | EV, Petrol & Delivery Bikes";
+    document.title = nextTitle;
+
+    if (seoPage && 'htmlLang' in seoPage) {
+      document.documentElement.lang = seoPage.htmlLang;
+    } else {
+      document.documentElement.lang = 'en';
+    }
+
+    const robotsEl = document.querySelector('meta[name="robots"]') as HTMLMetaElement | null;
+    if (robotsEl) {
+      const isPrivate = PRIVATE_VIEWS.includes(view) || !!override?.noindex;
+      robotsEl.content = isPrivate ? 'noindex, nofollow' : 'index, follow';
+    }
+
+    const canonicalPath = seoPage ? seoPage.path : (VIEW_TO_PATH[view] || '/');
+    let canonicalEl = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+    if (!canonicalEl) {
+      canonicalEl = document.createElement('link');
+      canonicalEl.rel = 'canonical';
+      document.head.appendChild(canonicalEl);
+    }
+    canonicalEl.href = `https://roadrobos.com${canonicalPath}`;
+
+    const nextDesc = override?.description?.trim() || seoPage?.description;
+    if (nextDesc) {
+      const descEl = document.querySelector('meta[name="description"]') as HTMLMetaElement | null;
+      if (descEl) descEl.content = nextDesc;
+    }
+
+    trackPageView(canonicalPath, nextTitle);
+  }, [view, currentPath, siteContent.seo, navigateToPath]);
+
   // Listen for browser back / forward navigation
   useEffect(() => {
     const handlePopState = (event: PopStateEvent) => {
-      const targetView = event.state?.view || getViewFromPath(window.location.pathname, window.location.hash);
+      const path = event.state?.path || window.location.pathname || '/';
+      const targetView = event.state?.view || getViewFromPath(path, window.location.hash);
+      setCurrentPath(path);
       setView(targetView);
-      document.title = VIEW_TITLES[targetView] || "RoAd RoBo's - Ride Smart, Rent Easy";
       window.scrollTo(0, 0);
     };
 
@@ -307,6 +393,7 @@ const App: React.FC = () => {
   }, []);
 
   const handleSearch = (params: Omit<SearchParams, 'city'>) => {
+    trackConversionEvent('search', { pickup_location: params.pickupLocation, city: selectedCity });
     setSearchParams({ ...params, city: selectedCity });
     setSelectedBike(null);
     navigateTo('searchResults');
@@ -361,6 +448,7 @@ const App: React.FC = () => {
   }, []);
 
   const handleSelectBike = (bike: Bike) => {
+    trackConversionEvent('view_item', { item_id: bike.id, item_name: bike.name, item_category: bike.type, value: bike.price.day, currency: 'INR' });
     setSelectedBike(bike);
     navigateTo('bikeDetail');
   };
@@ -399,6 +487,7 @@ const App: React.FC = () => {
       paymentStatus: 'PENDING',
     };
     setBookingDetails(bookingInfo);
+    trackConversionEvent('begin_checkout', { item_id: bike.id, item_name: bike.name, item_category: bike.type, value: bookingInfo.totalPayable, currency: 'INR' });
     navigateTo('booking');
   };
 
@@ -435,6 +524,22 @@ const App: React.FC = () => {
     setConfirmedBooking(confirmedDetails);
     if (confirmedDetails.couponCode && !usedCoupons.includes(confirmedDetails.couponCode)) {
       setUsedCoupons(prev => [...prev, confirmedDetails.couponCode!]);
+    }
+    const isPaid = confirmedDetails.paymentStatus === 'PAID' || confirmedDetails.paymentMode === 'CASH';
+    if (isPaid) {
+      trackConversionEvent('purchase', {
+        transaction_id: confirmedDetails.bookingId,
+        value: confirmedDetails.totalPayable,
+        currency: 'INR',
+        item_id: confirmedDetails.bike.id,
+        item_name: confirmedDetails.bike.name,
+        payment_mode: confirmedDetails.paymentMode,
+      }, confirmedDetails.bookingId);
+      trackConversionEvent('booking_completed', {
+        booking_id: confirmedDetails.bookingId,
+        pickup_location: confirmedDetails.searchParams.pickupLocation,
+        payment_mode: confirmedDetails.paymentMode,
+      }, confirmedDetails.bookingId);
     }
     navigateTo('confirmation');
   };
@@ -505,7 +610,40 @@ const App: React.FC = () => {
       case 'cancellationPolicy': return <CancellationPolicyPage />;
       case 'press': return <PressPage contactEmail={siteContent.contact.email} contactPhone={siteContent.contact.phone} />;
       case 'careers': return <CareersPage jobOpenings={jobOpenings} onApplicationSubmit={handleApplicationSubmit} />;
-      case 'fleet': return <FleetPage bikes={bikes} onSelectBike={handleSelectBike} />;
+      case 'fleet': return <FleetPage bikes={bikes} onSelectBike={(bike) => { trackConversionEvent('select_item', { item_name: bike.name, item_category: bike.type }); handleSelectBike(bike); }} />;
+      case 'notFound':
+        return (
+          <section className="py-20 bg-[#FAF7F2] min-h-[60vh] flex items-center justify-center px-4">
+            <div className="max-w-lg w-full bg-white rounded-3xl border border-[#EAEFF4] p-8 text-center shadow-sm space-y-4">
+              <span className="inline-block px-3 py-1 rounded-full bg-rose-50 text-rose-700 text-xs font-bold">404 · Page Not Found</span>
+              <h1 className="text-2xl font-extrabold text-[#2A3547]">We couldn&apos;t find that page</h1>
+              <p className="text-sm text-[#7C8FAC]">The link may be outdated or moved. Explore our live Bengaluru fleet or return home.</p>
+              <div className="flex flex-wrap justify-center gap-3 pt-2">
+                <button type="button" onClick={handleGoHome} className="px-5 py-2.5 rounded-full bg-primary text-white text-xs font-bold">Go to Home</button>
+                <button type="button" onClick={handleGoToFleet} className="px-5 py-2.5 rounded-full border border-primary text-primary text-xs font-bold">Browse Fleet</button>
+              </div>
+            </div>
+          </section>
+        );
+      case 'seoLanding': {
+        const seoPage = getSeoPageByPath(currentPath) || getLocalizedSeoByPath(currentPath);
+        if (seoPage) {
+          return (
+            <SeoLandingPage
+              page={seoPage}
+              bikes={bikes}
+              siteContent={siteContent}
+              onSelectBike={(bike) => {
+                trackConversionEvent('select_item', { item_name: bike.name, item_category: bike.type });
+                handleSelectBike(bike);
+              }}
+              onNavigatePath={navigateToPath}
+              onGoHome={handleGoHome}
+            />
+          );
+        }
+        return <FleetPage bikes={bikes} onSelectBike={handleSelectBike} />;
+      }
       case 'confirmation': return confirmedBooking ? <ConfirmationPage bookingDetails={confirmedBooking} onBookAnother={handleGoHome} onReviewSubmit={handleReviewSubmit} contactEmail={siteContent.contact.email} contactPhone={siteContent.contact.phone} siteContent={siteContent} /> : <FleetPage bikes={bikes} onSelectBike={handleSelectBike} />;
       case 'booking': return bookingDetails ? <BookingPage bookingDetails={bookingDetails} onConfirmBooking={handlePaymentSuccess} onBack={() => setView('bikeDetail')} onBikeUnavailable={() => { refreshBikes(); setView('bikeDetail'); }} offers={offers} usedCoupons={usedCoupons} /> : <FleetPage bikes={bikes} onSelectBike={handleSelectBike} />;
       case 'bikeDetail': return selectedBike ? <BikeDetailPage bike={bikes.find(b => b.id === selectedBike.id) ?? selectedBike} allBikes={bikes} searchParams={searchParams} pickupLocations={locations} onBack={handleBackToSearch} onBookNow={handleBookNow} onSelectBike={handleSelectBike} /> : <FleetPage bikes={bikes} onSelectBike={handleSelectBike} />;

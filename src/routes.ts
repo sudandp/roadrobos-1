@@ -1,4 +1,6 @@
 import { type Bike, type SearchParams } from '../types';
+import { getSeoPageByPath } from './seo/seoPages';
+import { getLocalizedSeoByPath } from './seo/i18nSeo';
 
 export type View = 
   | 'home' 
@@ -24,7 +26,9 @@ export type View =
   | 'cancellationPolicy' 
   | 'press' 
   | 'careers' 
-  | 'fleet';
+  | 'fleet'
+  | 'seoLanding'
+  | 'notFound';
 
 export const ROUTE_MAP: Record<string, View> = {
   '/': 'home',
@@ -42,6 +46,7 @@ export const ROUTE_MAP: Record<string, View> = {
   '/about': 'about',
   '/about-us': 'about',
   '/pricing': 'tariff',
+  '/bike-rental-pricing': 'tariff',
   '/tariff': 'tariff',
   '/rates': 'tariff',
   '/faq': 'faq',
@@ -92,6 +97,8 @@ export const VIEW_TO_PATH: Record<View, string> = {
   press: '/press',
   careers: '/careers',
   fleet: '/fleet',
+  seoLanding: '/',
+  notFound: '/404',
   login: '/admin-login',
   managerLogin: '/manager-login',
   portalAccess: '/portal-access',
@@ -119,6 +126,8 @@ export const VIEW_TITLES: Record<View, string> = {
   press: "Press & Media | RoAd RoBo's",
   careers: "Careers & Hiring | RoAd RoBo's",
   fleet: "Our Fleet | RoAd RoBo's",
+  seoLanding: "Bike Rental in Bangalore | EV, Petrol & Delivery Bikes",
+  notFound: "Page Not Found | RoAd RoBo's",
   login: "Admin Portal | RoAd RoBo's",
   managerLogin: "Manager Portal | RoAd RoBo's",
   portalAccess: "Portal Access | RoAd RoBo's",
@@ -137,6 +146,9 @@ export const getViewFromPath = (pathname: string, hash: string = ''): View => {
   const cleanPath = (pathname || '/').toLowerCase().replace(/\/$/, '') || '/';
   if (ROUTE_MAP[cleanPath]) {
     return ROUTE_MAP[cleanPath];
+  }
+  if (getSeoPageByPath(cleanPath) || getLocalizedSeoByPath(cleanPath)) {
+    return 'seoLanding';
   }
   
   // Check hash fallback (e.g., #privacy, #terms, etc.)
@@ -160,5 +172,5 @@ export const getViewFromPath = (pathname: string, hash: string = ''): View => {
     if (cleanHash === 'portals' || cleanHash === 'portal-access') return 'portalAccess';
   }
   
-  return 'home';
+  return cleanPath === '/' || cleanPath === '' ? 'home' : 'notFound';
 };
