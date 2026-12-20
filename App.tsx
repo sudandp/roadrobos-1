@@ -395,10 +395,10 @@ const App: React.FC = () => {
   // Sync saved guest rider profile & guest bookings to Google/Supabase account upon customer Google sign-in
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      // Staff coming back from Google sign-in: return to their portal page, which checks the role.
+      // Staff coming back from Google sign-in: return to portal access, which checks the role directly without showing the old login page.
       const portal = sessionStorage.getItem(PORTAL_PENDING_KEY);
       if (portal && session?.user && (event === 'SIGNED_IN' || event === 'INITIAL_SESSION')) {
-        navigateTo(portal === 'manager' ? 'managerLogin' : 'login');
+        navigateTo('portalAccess');
         return;
       }
       if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && isCustomerGoogleUser(session?.user)) {
@@ -525,6 +525,10 @@ const App: React.FC = () => {
   };
 
   const renderContent = () => {
+    if (typeof window !== 'undefined' && window.location.pathname === '/loading') {
+      return <LoadingSpinner />;
+    }
+
     if (view === 'login') {
       return (
         <LoginPage
@@ -552,6 +556,7 @@ const App: React.FC = () => {
           onGoToAdminLogin={handleGoToLogin}
           onGoToManagerLogin={handleGoToManagerLogin}
           onBackToHome={handleGoHome}
+          onLoginSuccess={handleLoginSuccess}
         />
       );
     }
