@@ -207,22 +207,27 @@ const multilingualHreflangs = [
 
 const buildVisibleBody = (page, isHome) => {
   const sectionsHtml = ('sections' in page && page.sections?.length)
-    ? page.sections.map(s => `<article><h2>${esc(s.heading)}</h2><p>${esc(s.body)}</p></article>`).join('')
+    ? page.sections.map(s => `<article style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:20px;margin-top:16px"><h2 style="margin:0 0 8px;font-size:18px;color:#0f172a">${esc(s.heading)}</h2><p style="margin:0;font-size:14px;line-height:1.6;color:#475569">${esc(s.body)}</p></article>`).join('')
     : '';
   const faqsHtml = ('faqs' in page && page.faqs?.length)
-    ? `<section><h2>Frequently Asked Questions</h2>${page.faqs.map(f => `<div><h3>${esc(f.q)}</h3><p>${esc(f.a)}</p></div>`).join('')}</section>`
+    ? `<section style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:20px;margin-top:16px"><h2 style="margin:0 0 12px;font-size:18px;color:#0f172a">Frequently Asked Questions</h2>${page.faqs.map(f => `<div style="margin-bottom:10px"><h3 style="margin:0 0 4px;font-size:14px;color:#0f172a">${esc(f.q)}</h3><p style="margin:0;font-size:13px;color:#475569">${esc(f.a)}</p></div>`).join('')}</section>`
     : '';
-  const navHtml = `<nav aria-label="Explore RoAd RoBo's"><h2>Popular Bengaluru Rental Pages</h2><ul>${SERVICE_SEO_PAGES.slice(0, 6).map(s => `<li><a href="${s.path}">${esc(s.h1)}</a></li>`).join('')}${LOCATION_SEO_PAGES.slice(0, 6).map(l => `<li><a href="${l.path}">${esc(l.h1)}</a></li>`).join('')}</ul></nav>`;
+  const pillStyle = 'display:inline-block;margin:4px 6px 4px 0;padding:6px 12px;border-radius:999px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;text-decoration:none;font-size:12px;font-weight:600';
+  const navHtml = `<nav aria-label="Explore RoAd RoBo's" style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:20px;margin-top:16px"><h2 style="margin:0 0 10px;font-size:16px;color:#0f172a">Popular Bengaluru Rental Pages</h2><div style="line-height:1.8">${SERVICE_SEO_PAGES.slice(0, 6).map(s => `<a href="${s.path}" style="${pillStyle}">${esc(s.h1)}</a>`).join('')}${LOCATION_SEO_PAGES.slice(0, 6).map(l => `<a href="${l.path}" style="${pillStyle}">${esc(l.h1)}</a>`).join('')}</div></nav>`;
 
   return [
-    `<main style="max-width:960px;margin:0 auto;padding:32px 20px;font-family:sans-serif;color:#1e293b">`,
-    isHome ? '' : `<nav aria-label="Breadcrumb"><a href="/">Home</a> / <span>${esc(page.h1)}</span></nav>`,
-    `<h1>${esc(page.h1)}</h1>`,
-    `<p>${esc(page.intro)}</p>`,
-    `<ul>${(page.highlights || []).map(h => `<li>${esc(h)}</li>`).join('')}</ul>`,
+    `<main style="min-height:100vh;background:#FAF7F2;padding:28px 16px;font-family:'Plus Jakarta Sans',Inter,system-ui,sans-serif;color:#1e293b">`,
+    `<div style="max-width:960px;margin:0 auto">`,
+    `<div style="background:linear-gradient(135deg,#06382B,#04241C);color:#fff;border-radius:24px;padding:32px 24px;box-shadow:0 16px 40px rgba(4,36,28,0.18)">`,
+    isHome ? '' : `<nav aria-label="Breadcrumb" style="font-size:12px;margin-bottom:12px;color:#a7f3d0"><a href="/" style="color:#6ee7b7;text-decoration:none">Home</a> / <span>${esc(page.h1)}</span></nav>`,
+    `<h1 style="margin:0;font-size:28px;line-height:1.25;font-weight:800;color:#fff">${esc(page.h1)}</h1>`,
+    `<p style="margin:12px 0 0;font-size:15px;line-height:1.6;color:#e2e8f0">${esc(page.intro)}</p>`,
+    `<ul style="margin:16px 0 0;padding-left:18px;font-size:13px;line-height:1.7;color:#a7f3d0">${(page.highlights || []).map(h => `<li>${esc(h)}</li>`).join('')}</ul>`,
+    `</div>`,
     sectionsHtml,
     faqsHtml,
     navHtml,
+    `</div>`,
     `</main>`,
   ].join('');
 };

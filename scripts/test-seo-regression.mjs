@@ -102,7 +102,7 @@ test('All 66 public routes have pre-rendered visible HTML, unique titles/descrip
     descs.add(desc);
 
     assert.ok(html.includes(`<link rel="canonical" href="https://roadrobos.com${routePath}"`), `Canonical mismatch on ${routePath}`);
-    assert.ok(html.includes('<main ') && html.includes('<h1>'), `Missing visible <main>/<h1> on ${routePath}`);
+    assert.ok(html.includes('<main ') && /<h1[\s>]/i.test(html), `Missing visible <main>/<h1> on ${routePath}`);
     assert.ok(!html.includes('style="display:none"'), `Hidden prerender content on ${routePath}`);
 
     const ldMatches = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
