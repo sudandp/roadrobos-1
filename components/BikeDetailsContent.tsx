@@ -42,7 +42,10 @@ const BikeDetailsContent: React.FC<{ bike: Bike }> = ({ bike }) => (
                     <DetailRow label={`Weekend (Sat–Sun, +${Math.round(WEEKEND_SURGE_RATE * 100)}%):`} valueClassName="text-amber-600">
                         ₹{getWeekendRate(bike.price.hour)}/hr · ₹{getWeekendRate(bike.price.day)}/day
                     </DetailRow>
+                    {bike.price.week > 0 && <DetailRow label="Weekly Rental:">₹{bike.price.week}/wk</DetailRow>}
                     <DetailRow label="Monthly Rental:">₹{bike.price.month}/mo</DetailRow>
+                    {(bike.price.quarterly ?? 0) > 0 && <DetailRow label="Quarterly Rental:">₹{bike.price.quarterly}/qtr</DetailRow>}
+                    {(bike.price.yearly ?? 0) > 0 && <DetailRow label="Yearly Rental:">₹{bike.price.yearly}/yr</DetailRow>}
                     <DetailRow label="Security Deposit:" valueClassName="text-indigo-600" last>₹{getDeposit(bike)} (Refundable)</DetailRow>
                 </ul>
             </Card>

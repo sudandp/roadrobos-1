@@ -7,6 +7,7 @@ import ReportsPanel from './ReportsPanel';
 import TransactionManagementPanel from './TransactionManagementPanel';
 import BookingManagementPanel from './BookingManagementPanel';
 import SettlementPanel from './SettlementPanel';
+import PricingPanel from './admin/PricingPanel';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import {
     PageHeader, Panel, PanelHeader, StatCard, Badge, Avatar, EmptyState, Spinner, Stars, Button, IconButton, Segmented, Field, Modal,
@@ -47,7 +48,7 @@ interface AdminDashboardProps {
     setBikeUnits: React.Dispatch<React.SetStateAction<BikeUnit[]>>;
 }
 
-type AdminPanel = 'dashboard' | 'bookings' | 'fleet' | 'locations' | 'offers' | 'enquiries' | 'reviews' | 'transactions' | 'content' | 'users' | 'settings' | 'employees' | 'applications' | 'reports' | 'settlements' | 'history';
+type AdminPanel = 'dashboard' | 'bookings' | 'fleet' | 'locations' | 'offers' | 'enquiries' | 'reviews' | 'transactions' | 'content' | 'pricing' | 'users' | 'settings' | 'employees' | 'applications' | 'reports' | 'settlements' | 'history';
 
 /* ---------------------------------------------------------------- Nav glyphs */
 
@@ -70,6 +71,7 @@ const NAV_ICONS: Record<AdminPanel, React.ReactNode> = {
     users: navGlyph('M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z'),
     employees: navGlyph('M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z'),
     content: navGlyph('M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z'),
+    pricing: navGlyph('M9 8h6m-5 0a3 3 0 110 6H9l3 3m-3-6h6m6 1a9 9 0 11-18 0 9 9 0 0118 0z'),
     settings: navGlyph('M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065zM15 12a3 3 0 11-6 0 3 3 0 016 0z'),
 };
 
@@ -78,7 +80,7 @@ const NAV_GROUPS: { title: string; items: { id: AdminPanel; label: string }[] }[
     { title: 'Fleet & Rentals', items: [{ id: 'bookings', label: 'Bookings' }, { id: 'fleet', label: 'Bike Fleet' }, { id: 'history', label: 'Fleet History' }, { id: 'locations', label: 'Pickup Hubs' }] },
     { title: 'Finance', items: [{ id: 'transactions', label: 'Transactions' }, { id: 'settlements', label: 'Settlements' }] },
     { title: 'Customers', items: [{ id: 'enquiries', label: 'Enquiries' }, { id: 'reviews', label: 'Reviews' }, { id: 'offers', label: 'Promotions' }, { id: 'applications', label: 'Partner Applications' }] },
-    { title: 'Administration', items: [{ id: 'users', label: 'Admin Users' }, { id: 'employees', label: 'Employees' }, { id: 'content', label: 'Website Content' }, { id: 'settings', label: 'Site Settings' }] },
+    { title: 'Administration', items: [{ id: 'users', label: 'Admin Users' }, { id: 'employees', label: 'Employees' }, { id: 'pricing', label: 'Pricing & Tariffs' }, { id: 'content', label: 'Website Content' }, { id: 'settings', label: 'Site Settings' }] },
 ];
 
 const PANEL_LABEL: Record<AdminPanel, string> = NAV_GROUPS.flatMap(g => g.items).reduce((acc, i) => ({ ...acc, [i.id]: i.label }), {} as Record<AdminPanel, string>);
@@ -196,6 +198,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
             case 'settlements': return <SettlementPanel />;
             case 'history': return <FleetHistoryPanel bikes={bikes} locations={locations} />;
             case 'content': return <ContentManagementPanel siteContent={siteContent} setSiteContent={setSiteContent} />;
+            case 'pricing': return <PricingPanel bikes={bikes} setBikes={setBikes} />;
             case 'users': return <UserManagementPanel adminUsers={adminUsers} setAdminUsers={setAdminUsers} />;
             case 'settings': return <SiteSettingsPanel siteContent={siteContent} setSiteContent={setSiteContent} />;
             case 'employees': return <EmployeesPanel employees={employees} setEmployees={setEmployees} />;
@@ -843,9 +846,13 @@ const BikeFormModal: React.FC<{ bike: Bike | null; onSave: (bikeData: Bike) => v
                 <div>
                     <p className="text-sm font-semibold text-slate-900 mb-3">Pricing</p>
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                        <Field label="Per hour (₹)" htmlFor="bike-hour"><input id="bike-hour" type="number" min={0} name="price.hour" value={formData.price?.hour} onChange={handleChange} className={inputCls} /></Field>
-                        <Field label="Per day (₹)" htmlFor="bike-day"><input id="bike-day" type="number" min={0} name="price.day" value={formData.price?.day} onChange={handleChange} className={inputCls} /></Field>
-                        <Field label="Deposit (₹)" htmlFor="bike-dep"><input id="bike-dep" type="number" min={0} name="deposit" value={formData.deposit} onChange={handleChange} className={inputCls} /></Field>
+                        <Field label="Per hour (₹)" htmlFor="bike-hour"><input id="bike-hour" type="number" min={0} name="price.hour" value={formData.price?.hour ?? 0} onChange={handleChange} className={inputCls} /></Field>
+                        <Field label="Per day (₹)" htmlFor="bike-day"><input id="bike-day" type="number" min={0} name="price.day" value={formData.price?.day ?? 0} onChange={handleChange} className={inputCls} /></Field>
+                        <Field label="Per week (₹)" htmlFor="bike-week"><input id="bike-week" type="number" min={0} name="price.week" value={formData.price?.week ?? 0} onChange={handleChange} className={inputCls} /></Field>
+                        <Field label="Per month (₹)" htmlFor="bike-month"><input id="bike-month" type="number" min={0} name="price.month" value={formData.price?.month ?? 0} onChange={handleChange} className={inputCls} /></Field>
+                        <Field label="Quarterly (₹)" htmlFor="bike-quarterly"><input id="bike-quarterly" type="number" min={0} name="price.quarterly" value={formData.price?.quarterly ?? 0} onChange={handleChange} className={inputCls} /></Field>
+                        <Field label="Yearly (₹)" htmlFor="bike-yearly"><input id="bike-yearly" type="number" min={0} name="price.yearly" value={formData.price?.yearly ?? 0} onChange={handleChange} className={inputCls} /></Field>
+                        <Field label="Deposit (₹)" htmlFor="bike-dep"><input id="bike-dep" type="number" min={0} name="deposit" value={formData.deposit ?? 0} onChange={handleChange} className={inputCls} /></Field>
                         <Field label="Availability" htmlFor="bike-av"><select id="bike-av" name="availability" value={formData.availability} onChange={handleChange} className={inputCls}><option>Available</option><option>Limited</option><option>Coming Soon</option></select></Field>
                     </div>
                 </div>

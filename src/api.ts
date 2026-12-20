@@ -720,6 +720,8 @@ export const adminAPI = {
             price_day: toN(data.price?.day),
             price_week: toN(data.price?.week),
             price_month: toN(data.price?.month),
+            price_quarterly: toN(data.price?.quarterly),
+            price_yearly: toN(data.price?.yearly),
 
             // Stock
             total_stock: toN(data.totalStock || 0),
