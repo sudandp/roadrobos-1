@@ -433,6 +433,13 @@ export const emailAPI = {
         invokeBookingFunction('email-verify', { action: 'check', email, code }),
 };
 
+export const telegramAPI = {
+    startVerification: (email: string): Promise<{ ok: true; botUrl: string; tgAppUrl?: string; startCommand?: string; expiresIn: number; resendIn: number }> =>
+        invokeBookingFunction('telegram-verify', { action: 'start', email }),
+    checkCode: (email: string, code: string): Promise<{ ok: true; token: string; validFor: number }> =>
+        invokeBookingFunction('telegram-verify', { action: 'check', email, code }),
+};
+
 export const paymentAPI = {
     // Verifies the Razorpay checkout result. The server looks up the booking it
     // priced when the order was created; no booking data is sent from here.

@@ -341,6 +341,12 @@ export interface SiteValuePropCard {
   description: string;
 }
 
+export interface SiteHubAddressConfig {
+  hubName: string;
+  address: string;
+  mapsUrl?: string;
+}
+
 export interface SiteContent {
   home: {
     heroTitleTemplate: string;
@@ -358,6 +364,7 @@ export interface SiteContent {
     playStoreUrl: string;
     appStoreUrl: string;
   };
+  hubAddresses: SiteHubAddressConfig[];
   contact: {
     email: string;
     phone: string;

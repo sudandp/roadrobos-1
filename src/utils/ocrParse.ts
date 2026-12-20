@@ -405,19 +405,57 @@ export const extractAadhaar = (lines: string[], text: string, ocrLines?: OcrLine
 };
 
 // OCR often swaps look-alike characters; PAN has a fixed letter/digit pattern so we can repair it.
-const toLetter: Record<string, string> = { '0': 'O', '1': 'I', '2': 'Z', '5': 'S', '8': 'B', '6': 'G' };
-const toDigit: Record<string, string> = { O: '0', D: '0', Q: '0', I: '1', L: '1', Z: '2', S: '5', B: '8', G: '6', T: '7' };
+const toLetter: Record<string, string> = { '0': 'O', '1': 'I', '2': 'Z', '4': 'A', '5': 'S', '8': 'B', '6': 'G' };
+const toDigit: Record<string, string> = { O: '0', D: '0', Q: '0', I: '1', L: '1', Z: '2', A: '4', S: '5', B: '8', G: '6', T: '7' };
 const repairPan = (raw: string): string =>
   raw.split('').map((ch, i) => (i < 5 || i === 9 ? toLetter[ch] || ch : toDigit[ch] || ch)).join('');
 
-export const extractPan = (lines: string[], text: string) => {
-  let idNumber: string | undefined;
-  const compact = text.toUpperCase().replace(/[^A-Z0-9\n ]/g, '');
+const findPanInText = (lines: string[], text: string): string | undefined => {
+  const PAN_RE = /^[A-Z]{5}\d{4}[A-Z]$/;
+  // Normalize common vertical-bar OCR misreads before stripping punctuation
+  const preCleaned = text.replace(/[|!]/g, 'I').replace(/\$/g, 'S');
+  const compact = preCleaned.toUpperCase().replace(/[^A-Z0-9\n ]/g, '');
+
+  // 1. Exact 10-char tokens (with lookalike repair)
   for (const token of compact.split(/[\s\n]+/)) {
     if (token.length !== 10) continue;
     const fixed = repairPan(token);
-    if (/^[A-Z]{5}\d{4}[A-Z]$/.test(fixed)) { idNumber = fixed; break; }
+    if (PAN_RE.test(fixed)) return fixed;
   }
+
+  // 2. Prioritize lines near "Permanent Account Number" / "PAN" / "Income Tax", then all lines
+  const rawLines = preCleaned.split('\n').map(l => l.trim()).filter(Boolean);
+  const anchorIdx = rawLines.findIndex(l => /permanent\s*account|account\s*number|\bpan\b|income\s*tax/i.test(l));
+  const prioritized = anchorIdx >= 0
+    ? [...rawLines.slice(Math.max(0, anchorIdx), anchorIdx + 6), ...rawLines]
+    : rawLines;
+
+  // 3. Exact regex match on space-stripped lines (catches "ABCDE 1234 F", "PERMANENTACCOUNTNUMBERABCDE1234F", etc.)
+  for (const line of prioritized) {
+    const stripped = line.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const exact = stripped.match(/[A-Z]{5}\d{4}[A-Z]/);
+    if (exact) return exact[0];
+  }
+
+  // 4. Sliding 10-char window with lookalike repair on each line (and joined adjacent lines)
+  const candidates = [...prioritized];
+  for (let i = 0; i < rawLines.length - 1; i++) {
+    candidates.push(`${rawLines[i]}${rawLines[i + 1]}`);
+  }
+  for (const line of candidates) {
+    const stripped = line.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (stripped.length < 10) continue;
+    for (let i = 0; i <= stripped.length - 10; i++) {
+      const fixed = repairPan(stripped.slice(i, i + 10));
+      if (PAN_RE.test(fixed)) return fixed;
+    }
+  }
+
+  return undefined;
+};
+
+export const extractPan = (lines: string[], text: string) => {
+  const idNumber = findPanInText(lines, text);
 
   // New PAN cards: "Name" label, value on the next line. Old cards: first name-like line after "GOVT. OF INDIA".
   let userName: string | undefined;

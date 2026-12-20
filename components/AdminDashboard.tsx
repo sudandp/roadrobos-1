@@ -198,7 +198,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = (props) => {
             case 'transactions': return <TransactionManagementPanel transactions={transactions} setTransactions={setTransactions} />;
             case 'settlements': return <SettlementPanel />;
             case 'history': return <FleetHistoryPanel bikes={bikes} locations={locations} />;
-            case 'content': return <ContentManagementPanel siteContent={siteContent} setSiteContent={setSiteContent} />;
+            case 'content': return <ContentManagementPanel siteContent={siteContent} setSiteContent={setSiteContent} locations={locations} />;
             case 'pricing': return <PricingPanel bikes={bikes} setBikes={setBikes} />;
             case 'users': return <UserManagementPanel adminUsers={adminUsers} setAdminUsers={setAdminUsers} />;
             case 'settings': return <SiteSettingsPanel siteContent={siteContent} setSiteContent={setSiteContent} />;
@@ -1526,9 +1526,9 @@ const ReviewManagementPanel: React.FC<{ reviews: Review[]; setReviews: React.Dis
 
 /* ================================================================ Website content */
 
-const ContentManagementPanel: React.FC<{ siteContent: SiteContent, setSiteContent: React.Dispatch<React.SetStateAction<SiteContent>> }> = ({ siteContent, setSiteContent }) => {
+const ContentManagementPanel: React.FC<{ siteContent: SiteContent, setSiteContent: React.Dispatch<React.SetStateAction<SiteContent>>, locations?: PickupLocation[] }> = ({ siteContent, setSiteContent, locations = [] }) => {
     const [content, setContent] = useState<SiteContent>(() => mergeSiteContent(siteContent));
-    const [activeSection, setActiveSection] = useState<'hero' | 'sections' | 'header' | 'footer' | 'social' | 'contact'>('hero');
+    const [activeSection, setActiveSection] = useState<'hero' | 'sections' | 'header' | 'footer' | 'social' | 'hubs' | 'contact'>('hero');
     const [isSaving, setIsSaving] = useState(false);
     const [saveStatus, setSaveStatus] = useState<'idle' | 'success' | 'error'>('idle');
 
@@ -1544,6 +1544,7 @@ const ContentManagementPanel: React.FC<{ siteContent: SiteContent, setSiteConten
         header: JSON.stringify(content.header) !== JSON.stringify(normalizedBaseline.header),
         footer: JSON.stringify(content.footer) !== JSON.stringify(normalizedBaseline.footer),
         social: JSON.stringify(content.social) !== JSON.stringify(normalizedBaseline.social),
+        hubs: JSON.stringify(content.hubAddresses) !== JSON.stringify(normalizedBaseline.hubAddresses),
         contact: JSON.stringify(content.contact) !== JSON.stringify(normalizedBaseline.contact),
     }), [content, normalizedBaseline]);
 
@@ -1646,6 +1647,7 @@ const ContentManagementPanel: React.FC<{ siteContent: SiteContent, setSiteConten
                     { id: 'header', label: 'Header & Navigation' },
                     { id: 'footer', label: 'Footer & Links' },
                     { id: 'social', label: 'Social Media' },
+                    { id: 'hubs', label: 'Hub Addresses' },
                     { id: 'contact', label: 'Contact Info' },
                 ].map(tab => {
                     const hasChanges = dirtyTabs[tab.id as keyof typeof dirtyTabs];
@@ -2015,6 +2017,118 @@ const ContentManagementPanel: React.FC<{ siteContent: SiteContent, setSiteConten
                                 </label>
                             </div>
                         ))}
+                    </div>
+                </Panel>
+            )}
+
+            {activeSection === 'hubs' && (
+                <Panel>
+                    <PanelHeader
+                        title="Pickup Hub Addresses & Map Directions"
+                        description="Update the street address or Google Maps link for each pickup hub. Changes automatically reflect on Booking Confirmation, Billing/Receipt PDFs, and Get Directions (Google Maps & Apple Maps)."
+                    />
+                    <div className="px-5 sm:px-6 pb-6 space-y-4">
+                        {(() => {
+                            const existingNames = new Set(content.hubAddresses.map(h => h.hubName.trim().toLowerCase()));
+                            const missingLocations = locations
+                                .map(l => l.name)
+                                .filter(n => n && !existingNames.has(n.trim().toLowerCase()));
+
+                            return missingLocations.length > 0 ? (
+                                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                                    <p className="text-xs text-amber-800">
+                                        New pickup hubs found without a saved address: <strong>{missingLocations.join(', ')}</strong>
+                                    </p>
+                                    <button
+                                        type="button"
+                                        onClick={() => setContent(prev => ({
+                                            ...prev,
+                                            hubAddresses: [
+                                                ...prev.hubAddresses,
+                                                ...missingLocations.map(name => ({
+                                                    hubName: name,
+                                                    address: `RoAd RoBo's ${name} Hub, Bengaluru, Karnataka`,
+                                                    mapsUrl: '',
+                                                })),
+                                            ],
+                                        }))}
+                                        className="px-3 py-1.5 rounded-lg bg-brand text-white text-xs font-bold hover:opacity-90"
+                                    >
+                                        + Add Missing Hubs
+                                    </button>
+                                </div>
+                            ) : null;
+                        })()}
+
+                        <div className="space-y-4">
+                            {content.hubAddresses.map((hub, idx) => (
+                                <div key={`${hub.hubName}-${idx}`} className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-3">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2">
+                                            <span className="text-brand"><PinGlyph /></span>
+                                            <input
+                                                type="text"
+                                                value={hub.hubName}
+                                                onChange={(e) => setContent(prev => ({
+                                                    ...prev,
+                                                    hubAddresses: prev.hubAddresses.map((item, i) => i === idx ? { ...item, hubName: e.target.value } : item),
+                                                }))}
+                                                placeholder="Hub Name (e.g. Shivajinagar)"
+                                                className={`${inputCls} !py-1.5 !text-xs font-bold w-56`}
+                                            />
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setContent(prev => ({
+                                                ...prev,
+                                                hubAddresses: prev.hubAddresses.filter((_, i) => i !== idx),
+                                            }))}
+                                            className="text-xs font-semibold text-rose-600 hover:underline"
+                                        >
+                                            Remove
+                                        </button>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                                        <Field label="Full Street Address (shown on Booking & Receipt PDF)">
+                                            <input
+                                                type="text"
+                                                value={hub.address}
+                                                onChange={(e) => setContent(prev => ({
+                                                    ...prev,
+                                                    hubAddresses: prev.hubAddresses.map((item, i) => i === idx ? { ...item, address: e.target.value } : item),
+                                                }))}
+                                                placeholder="e.g. No. 42, 100 Feet Road, Koramangala, Bengaluru 560034"
+                                                className={inputCls}
+                                            />
+                                        </Field>
+                                        <Field label="Google Maps / Directions Link (optional)" hint="Leave empty to auto-navigate using the street address above.">
+                                            <input
+                                                type="url"
+                                                value={hub.mapsUrl || ''}
+                                                onChange={(e) => setContent(prev => ({
+                                                    ...prev,
+                                                    hubAddresses: prev.hubAddresses.map((item, i) => i === idx ? { ...item, mapsUrl: e.target.value } : item),
+                                                }))}
+                                                placeholder="https://maps.google.com/?q=..."
+                                                className={inputCls}
+                                            />
+                                        </Field>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+
+                        <button
+                            type="button"
+                            onClick={() => setContent(prev => ({
+                                ...prev,
+                                hubAddresses: [...prev.hubAddresses, { hubName: '', address: '', mapsUrl: '' }],
+                            }))}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-dashed border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                        >
+                            + Add Hub Address
+                        </button>
                     </div>
                 </Panel>
             )}

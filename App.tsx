@@ -506,7 +506,7 @@ const App: React.FC = () => {
       case 'press': return <PressPage contactEmail={siteContent.contact.email} contactPhone={siteContent.contact.phone} />;
       case 'careers': return <CareersPage jobOpenings={jobOpenings} onApplicationSubmit={handleApplicationSubmit} />;
       case 'fleet': return <FleetPage bikes={bikes} onSelectBike={handleSelectBike} />;
-      case 'confirmation': return confirmedBooking ? <ConfirmationPage bookingDetails={confirmedBooking} onBookAnother={handleGoHome} onReviewSubmit={handleReviewSubmit} contactEmail={siteContent.contact.email} contactPhone={siteContent.contact.phone} /> : <FleetPage bikes={bikes} onSelectBike={handleSelectBike} />;
+      case 'confirmation': return confirmedBooking ? <ConfirmationPage bookingDetails={confirmedBooking} onBookAnother={handleGoHome} onReviewSubmit={handleReviewSubmit} contactEmail={siteContent.contact.email} contactPhone={siteContent.contact.phone} siteContent={siteContent} /> : <FleetPage bikes={bikes} onSelectBike={handleSelectBike} />;
       case 'booking': return bookingDetails ? <BookingPage bookingDetails={bookingDetails} onConfirmBooking={handlePaymentSuccess} onBack={() => setView('bikeDetail')} onBikeUnavailable={() => { refreshBikes(); setView('bikeDetail'); }} offers={offers} usedCoupons={usedCoupons} /> : <FleetPage bikes={bikes} onSelectBike={handleSelectBike} />;
       case 'bikeDetail': return selectedBike ? <BikeDetailPage bike={bikes.find(b => b.id === selectedBike.id) ?? selectedBike} allBikes={bikes} searchParams={searchParams} pickupLocations={locations} onBack={handleBackToSearch} onBookNow={handleBookNow} onSelectBike={handleSelectBike} /> : <FleetPage bikes={bikes} onSelectBike={handleSelectBike} />;
       case 'searchResults': return <SearchResultsPage searchParams={searchParams || { pickupLocation: locations.find(l => l.status === 'Live' || l.status === 'active')?.name || 'Babusapalya', pickupDate: new Date().toISOString().split('T')[0], pickupTime: '09:00', dropDate: new Date(Date.now() + 86400000).toISOString().split('T')[0], dropTime: '09:00', city: selectedCity }} bikes={bikes} onSelectBike={handleSelectBike} />;
@@ -526,7 +526,7 @@ const App: React.FC = () => {
             />
             <ValueProps content={siteContent.homeSections} />
             <FeaturedFleet bikes={bikes} onSelectBike={handleSelectBike} city={selectedCity} />
-            <Locations pickupLocations={locations} />
+            <Locations pickupLocations={locations} siteContent={siteContent} />
             <Reviews reviews={reviews} />
             <AppPromo content={siteContent.homeSections} />
           </>

@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
-import { type PickupLocation } from '../types';
+import { type PickupLocation, type SiteContent } from '../types';
+import { buildHubDirectionsUrl } from '../constants';
 
 interface LocationsProps {
     pickupLocations: PickupLocation[];
+    siteContent?: SiteContent;
 }
 
 const hubDetails: Record<string, { landmark: string; bikesReady: number; hasEvSwap: boolean; metroDistance: string }> = {
@@ -14,7 +16,7 @@ const hubDetails: Record<string, { landmark: string; bikesReady: number; hasEvSw
     'Kanakapura Road': { landmark: 'Near Metro Cash & Carry & Judicial Layout', bikesReady: 6, hasEvSwap: false, metroDistance: '4 mins from Yelachenahalli Metro' },
 };
 
-const Locations: React.FC<LocationsProps> = ({ pickupLocations }) => {
+const Locations: React.FC<LocationsProps> = ({ pickupLocations, siteContent }) => {
     const [activeFilter, setActiveFilter] = useState<'All' | 'Live' | 'EV'>('All');
     const [selectedHub, setSelectedHub] = useState<string | null>(null);
 
@@ -152,7 +154,7 @@ const Locations: React.FC<LocationsProps> = ({ pickupLocations }) => {
                                 {/* Action Buttons */}
                                 <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
                                     <a
-                                        href={`https://www.google.com/maps/search/?api=1&query=RoAd+RoBos+${encodeURIComponent(location.name)}+Bangalore`}
+                                        href={buildHubDirectionsUrl(siteContent, location.name, typeof navigator !== 'undefined' && /iPad|iPhone|iPod/.test(navigator.userAgent || ''))}
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         onClick={(e) => e.stopPropagation()}

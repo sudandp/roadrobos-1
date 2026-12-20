@@ -845,11 +845,14 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
         : isBack ? ' Address not found — please type it in Permanent Address.'
         : slot === 'Aadhaar' && !aadhaarBackFile ? ' Add the back side for address.'
         : '';
+      const panHint = type === 'PAN' && !updates.panNumber && !/^[A-Z]{5}\d{4}[A-Z]$/.test(current.panNumber || '')
+        ? ' PAN number not found — please type it.'
+        : '';
       const nameHint = !isBack && !updates.userName && !current.userName?.trim()
         ? ' Name not found — please type it.'
         : '';
       // Tiny screenshots (e.g. 253×169) can't hold readable name/address text — say so plainly
-      const sizeHint = data.lowResolution && (nameHint || addressHint)
+      const sizeHint = data.lowResolution && (nameHint || addressHint || panHint)
         ? ` Image is very small (${data.imageSize?.width}×${data.imageSize?.height}) — a clearer photo or the e-Aadhaar PDF will read better.`
         : '';
       setOcrState(s => ({
@@ -858,8 +861,8 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
           status: 'done',
           data,
           message: filled.length
-            ? `Filled ${filled.join(', ')}.${nameHint}${addressHint}${sizeHint}`
-            : `Uploaded.${nameHint}${addressHint}${sizeHint}`,
+            ? `Filled ${filled.join(', ')}.${panHint}${nameHint}${addressHint}${sizeHint}`
+            : `Uploaded.${panHint}${nameHint}${addressHint}${sizeHint}`,
         },
       }));
     } catch (err: any) {
@@ -1001,6 +1004,15 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
     setErrors(newErrors);
     if (Object.keys(newErrors).length === 0) {
       setStep(2);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      // Scroll to the first field with an error so the user immediately sees what is missing
+      requestAnimationFrame(() => {
+        const firstErrorEl = document.querySelector('.border-red-500, [data-error-banner="true"]');
+        if (firstErrorEl) {
+          firstErrorEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      });
     }
   };
 
@@ -1340,6 +1352,17 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
                   </div>
                 </div>
               </div>
+              {Object.keys(errors).length > 0 && (
+                <div data-error-banner="true" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">
+                  <p className="font-bold mb-1">Please complete the highlighted fields before continuing:</p>
+                  <ul className="list-disc list-inside space-y-0.5">
+                    {Object.values(errors).slice(0, 4).map((msg, idx) => (
+                      <li key={idx}>{msg}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               <div className="mt-8 flex justify-between items-center">
                 <button onClick={onBack} className="text-primary font-semibold hover:underline"> &larr; Back to Details</button>
                 <button onClick={validateStep1} className="bg-secondary text-white font-bold py-3 px-8 rounded-xl hover:bg-opacity-90 hover:scale-[1.02] active:scale-[0.98] transition-all duration-300 shadow-md hover:shadow-lg flex items-center gap-2">
@@ -1978,6 +2001,17 @@ const BookingPage: React.FC<BookingPageProps> = ({ bookingDetails, onConfirmBook
                   {errors.terms && <p className="text-red-500 text-xs">{errors.terms}</p>}
                 </div>
               </div>
+
+              {Object.keys(errors).length > 0 && (
+                <div data-error-banner="true" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">
+                  <p className="font-bold mb-1">Please complete the highlighted fields before continuing:</p>
+                  <ul className="list-disc list-inside space-y-0.5">
+                    {Object.values(errors).slice(0, 4).map((msg, idx) => (
+                      <li key={idx}>{msg}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               <div className="mt-8 flex justify-between items-center">
                 <button onClick={() => setStep(0)} className="text-primary font-semibold hover:underline">&larr; Back to Summary</button>

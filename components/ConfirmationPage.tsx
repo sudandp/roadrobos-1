@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { type BookingDetails, type Review } from '../types';
-import { CheckCircleIcon, StarIcon, DocumentDownloadIcon } from './icons/Icons';
+import { type BookingDetails, type Review, type SiteContent } from '../types';
+import { resolveHubLocation, buildHubDirectionsUrl } from '../constants';
+import { CheckCircleIcon, StarIcon, DocumentDownloadIcon, LocationMarkerIcon } from './icons/Icons';
 import { receiptAmounts } from '../src/utils/bookingReceipt';
 import { signInWithGoogle } from '../src/auth';
 import { supabase } from '../src/supabaseClient';
@@ -19,9 +20,10 @@ interface ConfirmationPageProps {
     onReviewSubmit: (review: Omit<Review, 'id' | 'status'>) => void;
     contactEmail?: string;
     contactPhone?: string;
+    siteContent?: SiteContent;
 }
 
-const ConfirmationPage: React.FC<ConfirmationPageProps> = ({ bookingDetails, onBookAnother, onReviewSubmit, contactEmail, contactPhone }) => {
+const ConfirmationPage: React.FC<ConfirmationPageProps> = ({ bookingDetails, onBookAnother, onReviewSubmit, contactEmail, contactPhone, siteContent }) => {
     const { bookingId, bike, searchParams, user, transactionId } = bookingDetails;
     const amounts = receiptAmounts(bookingDetails);
     const inr = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -92,9 +94,18 @@ const ConfirmationPage: React.FC<ConfirmationPageProps> = ({ bookingDetails, onB
         alert('Coming Soon! Our app is currently under development.');
     };
 
+    const resolvedHub = resolveHubLocation(siteContent, searchParams.pickupLocation || '');
+
+    const handleGetDirections = () => {
+        const ua = navigator.userAgent || '';
+        const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        const url = buildHubDirectionsUrl(siteContent, searchParams.pickupLocation || '', isIOS);
+        window.open(url, '_blank', 'noopener,noreferrer');
+    };
+
     const handleDownloadReceipt = async () => {
         const { downloadBookingReceipt } = await import('../src/utils/bookingReceipt');
-        await downloadBookingReceipt(bookingDetails, { email: contactEmail, phone: contactPhone });
+        await downloadBookingReceipt(bookingDetails, { email: contactEmail, phone: contactPhone, hubAddress: resolvedHub.address });
     };
 
     const handleShare = async () => {
@@ -147,7 +158,12 @@ const ConfirmationPage: React.FC<ConfirmationPageProps> = ({ bookingDetails, onB
                                             </svg>
                                             Location
                                         </span>
-                                        <span className="text-sm font-semibold text-gray-900">{searchParams.pickupLocation}</span>
+                                        <div className="text-right">
+                                            <span className="text-sm font-semibold text-gray-900 block">{searchParams.pickupLocation}</span>
+                                            {resolvedHub.address && (
+                                                <span className="text-[11px] text-gray-500 block max-w-[240px] leading-snug mt-0.5">{resolvedHub.address}</span>
+                                            )}
+                                        </div>
                                     </div>
                                 )}
                                 <div className="flex justify-between items-center border-b border-gray-100 pb-2">
@@ -224,6 +240,9 @@ const ConfirmationPage: React.FC<ConfirmationPageProps> = ({ bookingDetails, onB
                     </div>
 
                     <div className="mt-8 flex flex-col sm:flex-row justify-center gap-4">
+                        <button onClick={handleGetDirections} className="bg-primary text-white font-semibold py-2 px-6 rounded-lg hover:bg-primary-dark transition flex items-center justify-center gap-2 shadow-sm">
+                            <LocationMarkerIcon className="w-5 h-5" /> Get Directions
+                        </button>
                         <button onClick={handleDownloadReceipt} className="border border-primary text-primary font-semibold py-2 px-6 rounded-lg hover:bg-primary/5 transition flex items-center justify-center gap-2">
                             <DocumentDownloadIcon className="w-5 h-5" /> Download Receipt
                         </button>

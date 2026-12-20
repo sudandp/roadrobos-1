@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { emailAPI } from '../src/api';
+import { emailAPI, telegramAPI } from '../src/api';
 import { supabase } from '../src/supabaseClient';
 
 // Email ownership check used before booking and when a customer changes their email.
@@ -52,6 +52,11 @@ const EmailVerification: React.FC<Props> = ({ email, onChange, error, compact })
   const [code, setCode] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
+  const [telegramBotUrl, setTelegramBotUrl] = useState<string | null>(null);
+  const [telegramAppUrl, setTelegramAppUrl] = useState<string | null>(null);
+  const [telegramStartCmd, setTelegramStartCmd] = useState<string | null>(null);
+  const [copiedCmd, setCopiedCmd] = useState(false);
+  const [channel, setChannel] = useState<'email' | 'telegram'>('email');
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
@@ -80,6 +85,10 @@ const EmailVerification: React.FC<Props> = ({ email, onChange, error, compact })
   }, [cooldown]);
 
   const send = async () => {
+    setChannel('email');
+    setTelegramBotUrl(null);
+    setTelegramAppUrl(null);
+    setTelegramStartCmd(null);
     setStage('sending'); setMessage(null);
     try {
       const r = await emailAPI.sendCode(clean);
@@ -93,15 +102,37 @@ const EmailVerification: React.FC<Props> = ({ email, onChange, error, compact })
     }
   };
 
+  const sendTelegram = async () => {
+    setChannel('telegram');
+    setStage('sending'); setMessage(null);
+    try {
+      const r = await telegramAPI.startVerification(clean);
+      setTelegramBotUrl(r.botUrl);
+      setTelegramAppUrl(r.tgAppUrl || null);
+      setTelegramStartCmd(r.startCommand || null);
+      setStage('sent'); setCooldown(r.resendIn || 45);
+      // Prefer tg:// deep link so Indian ISPs blocking t.me don't reset the browser tab
+      window.location.href = r.tgAppUrl || r.botUrl;
+      setMessage('Tap Start in @RoadRobosVerifyBot to get your instant 6-digit code, then enter it above.');
+    } catch (e: any) {
+      setStage(stage === 'sent' ? 'sent' : 'idle');
+      const wait = /wait (\d+) seconds/.exec(e?.message || '');
+      if (wait) setCooldown(Number(wait[1]));
+      setMessage(e?.message || 'Could not open Telegram verification.');
+    }
+  };
+
   const check = async () => {
-    if (!/^\d{6}$/.test(code)) { setMessage('Enter the 6-digit code from the email.'); return; }
+    if (!/^\d{6}$/.test(code)) { setMessage(`Enter the 6-digit code from ${channel === 'telegram' ? 'Telegram' : 'the email'}.`); return; }
     setStage('checking'); setMessage(null);
     try {
-      const r = await emailAPI.checkCode(clean, code);
+      const r = channel === 'telegram'
+        ? await telegramAPI.checkCode(clean, code)
+        : await emailAPI.checkCode(clean, code);
       storeProof(clean, r.token, r.validFor);
       const p = { email: clean, token: r.token, viaAccount: false };
       setProof(p); onChangeRef.current(p);
-      setStage('idle'); setMessage(null);
+      setStage('idle'); setMessage(null); setTelegramBotUrl(null);
     } catch (e: any) {
       setStage('sent');
       setMessage(e?.message || 'That code did not work.');
@@ -124,10 +155,17 @@ const EmailVerification: React.FC<Props> = ({ email, onChange, error, compact })
       {stage === 'idle' || stage === 'sending' ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-slate-700">{error || 'Verify this email to continue. We send your booking confirmation and receipt here.'}</p>
-          <button type="button" onClick={send} disabled={stage === 'sending' || cooldown > 0}
-            className="px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-bold hover:opacity-90 disabled:opacity-60">
-            {stage === 'sending' ? 'Sending…' : cooldown > 0 ? `Send code (${cooldown}s)` : 'Send code'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={send} disabled={stage === 'sending' || cooldown > 0}
+              className="px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-bold hover:opacity-90 disabled:opacity-60">
+              {stage === 'sending' && channel === 'email' ? 'Sending…' : cooldown > 0 ? `Email code (${cooldown}s)` : 'Email code'}
+            </button>
+            <button type="button" onClick={sendTelegram} disabled={stage === 'sending' || cooldown > 0}
+              className="px-3 py-1.5 rounded-lg bg-[#229ED9] text-white text-xs font-bold hover:opacity-90 disabled:opacity-60 inline-flex items-center gap-1.5">
+              <span>✈</span>
+              <span>{stage === 'sending' && channel === 'telegram' ? 'Opening…' : 'Telegram (Instant)'}</span>
+            </button>
+          </div>
         </div>
       ) : (
         <div className="space-y-2">
@@ -143,14 +181,44 @@ const EmailVerification: React.FC<Props> = ({ email, onChange, error, compact })
               className="px-3 py-2 rounded-lg bg-primary text-white text-xs font-bold hover:opacity-90 disabled:opacity-60">
               {stage === 'checking' ? 'Checking…' : 'Verify'}
             </button>
-            <button type="button" onClick={send} disabled={cooldown > 0}
+            {(telegramAppUrl || telegramBotUrl) && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {telegramAppUrl && (
+                  <a href={telegramAppUrl}
+                    className="px-3 py-2 rounded-lg bg-[#229ED9] text-white text-xs font-bold hover:opacity-90">
+                    Open Telegram App ↗
+                  </a>
+                )}
+                {telegramBotUrl && (
+                  <a href={telegramBotUrl} target="_blank" rel="noopener noreferrer"
+                    className="px-2.5 py-2 rounded-lg border border-[#229ED9]/40 bg-white text-[#229ED9] text-xs font-bold hover:bg-sky-50">
+                    Web Link ↗
+                  </a>
+                )}
+                {telegramStartCmd && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(telegramStartCmd);
+                      setCopiedCmd(true);
+                      setTimeout(() => setCopiedCmd(false), 2000);
+                    }}
+                    className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50"
+                    title="Send this to @RoadRobosVerifyBot in Telegram if links are blocked"
+                  >
+                    {copiedCmd ? 'Copied!' : 'Copy /start'}
+                  </button>
+                )}
+              </div>
+            )}
+            <button type="button" onClick={channel === 'telegram' ? sendTelegram : send} disabled={cooldown > 0}
               className="text-xs font-semibold text-primary hover:underline disabled:text-slate-400 disabled:no-underline">
               {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend code'}
             </button>
           </div>
         </div>
       )}
-      {message && <p className={`text-xs ${/sent a 6-digit/.test(message) ? 'text-slate-600' : 'text-red-600'}`}>{message}</p>}
+      {message && <p className={`text-xs ${/sent a 6-digit|Tap Start in Telegram/.test(message) ? 'text-slate-600' : 'text-red-600'}`}>{message}</p>}
     </div>
   );
 };

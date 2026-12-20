@@ -7,6 +7,7 @@ import type { BookingDetails } from '../../types';
 export interface ReceiptContact {
     email?: string;
     phone?: string;
+    hubAddress?: string;
 }
 
 const BRAND: [number, number, number] = [8, 76, 62];
@@ -165,6 +166,11 @@ function draw(doc: Doc, b: BookingDetails, contact: ReceiptContact, logo: string
     if (b.bike.type) row('Bike type', b.bike.type);
     const hub = [b.searchParams.pickupLocation, b.searchParams.city].filter(Boolean).join(', ');
     if (hub) row('Pickup hub', hub);
+    if (contact.hubAddress) {
+        font(7.5, 'normal', MUTED);
+        const hubLines: string[] = doc.splitTextToSize(contact.hubAddress, RIGHT - M);
+        hubLines.slice(0, 2).forEach(line => { doc.text(line, M, y); y += 3.5; });
+    }
     row('Rental start', formatDateTime(b.searchParams.pickupDate, b.searchParams.pickupTime));
     row('Return by', formatDateTime(b.searchParams.dropDate, b.searchParams.dropTime));
     const duration = rentalDuration(b);

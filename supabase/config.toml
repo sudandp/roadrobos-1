@@ -407,6 +407,9 @@ verify_jwt = false
 [functions.email-verify]
 verify_jwt = false
 
+[functions.telegram-verify]
+verify_jwt = false
+
 [functions.portal-login]
 verify_jwt = false
 

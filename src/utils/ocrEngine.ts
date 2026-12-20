@@ -108,7 +108,7 @@ export const pdfFirstPageToCanvas = async (file: File): Promise<HTMLCanvasElemen
  *    Aadhaar) turn near-white while black print stays dark — this is what makes the name/DOB on a PAN readable.
  *  - 'contrast':   greyscale with a contrast stretch — best for numbers in sparse layouts / small images.
  */
-type PrepMode = 'maxChannel' | 'contrast';
+type PrepMode = 'maxChannel' | 'contrast' | 'threshold';
 const prepareForOcr = (source: CanvasImageSource, width: number, height: number, mode: PrepMode): HTMLCanvasElement => {
   const targetWidth = Math.min(Math.max(width, 1800), 2600);
   const scale = targetWidth / width;
@@ -122,9 +122,15 @@ const prepareForOcr = (source: CanvasImageSource, width: number, height: number,
   const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const d = img.data;
   for (let i = 0; i < d.length; i += 4) {
-    const v = mode === 'maxChannel'
-      ? Math.max(d[i], d[i + 1], d[i + 2])
-      : Math.max(0, Math.min(255, (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] - 128) * 1.5 + 128));
+    let v: number;
+    if (mode === 'maxChannel') {
+      v = Math.max(d[i], d[i + 1], d[i + 2]);
+    } else if (mode === 'threshold') {
+      const maxC = Math.max(d[i], d[i + 1], d[i + 2]);
+      v = maxC > 155 ? 255 : 0;
+    } else {
+      v = Math.max(0, Math.min(255, (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] - 128) * 1.5 + 128));
+    }
     d[i] = d[i + 1] = d[i + 2] = v;
   }
   ctx.putImageData(img, 0, 0);
@@ -238,6 +244,26 @@ export const performOCR = async (
           words: (l.words || []).map((wd: any) => ({ text: wd.text, confidence: wd.confidence, ...wd.bbox })),
         }));
         out.push({ text: data.text || '', lines: confidentLines(data), words, confidence: data.confidence || 0 });
+      }
+
+      // If PAN number was missed on both standard passes, try a binarized threshold pass with A-Z0-9 whitelist
+      if (type === 'PAN') {
+        const hasPan = out.some(p => !!extractPan(p.lines, p.text).idNumber);
+        if (!hasPan) {
+          try {
+            await worker.setParameters({
+              tessedit_pageseg_mode: '6' as any,
+              tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 \n',
+            } as any);
+            const { data } = await worker.recognize(prepareForOcr(source, w, h, 'threshold'));
+            const words: OcrLine[] = (data.lines || []).map((l: any) => ({
+              words: (l.words || []).map((wd: any) => ({ text: wd.text, confidence: wd.confidence, ...wd.bbox })),
+            }));
+            out.push({ text: data.text || '', lines: confidentLines(data), words, confidence: data.confidence || 0 });
+          } finally {
+            await worker.setParameters({ tessedit_char_whitelist: '' } as any);
+          }
+        }
       }
       return out;
     });

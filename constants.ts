@@ -543,6 +543,38 @@ export const initialSiteContent: SiteContent = {
     playStoreUrl: '',
     appStoreUrl: ''
   },
+  hubAddresses: [
+    {
+      hubName: 'Babusapalya',
+      address: '13 & 14, Post, K.R. Puram Hobli, Horamavu Agara, Kalyan Nagar, Bengaluru, Karnataka 560113',
+      mapsUrl: 'https://www.google.com/maps?cid=15554281883558881439'
+    },
+    {
+      hubName: 'Shivajinagar',
+      address: 'Near Commercial Street & Russell Market, Shivajinagar, Bengaluru, Karnataka 560001',
+      mapsUrl: 'https://www.google.com/maps?q=12.9898133,77.6084483&z=17&hl=en'
+    },
+    {
+      hubName: 'Koramangala',
+      address: 'No. 42, 100 Feet Road, Koramangala 4th Block, Bengaluru, Karnataka 560034',
+      mapsUrl: ''
+    },
+    {
+      hubName: 'Jayanagar',
+      address: '4th Block, near Cool Joint & 10th Main, Jayanagar, Bengaluru, Karnataka 560011',
+      mapsUrl: ''
+    },
+    {
+      hubName: 'Ejipura',
+      address: 'Inner Ring Road, near Embassy GolfLinks (EGL), Ejipura, Bengaluru, Karnataka 560047',
+      mapsUrl: ''
+    },
+    {
+      hubName: 'Kanakapura Road',
+      address: 'Near Metro Cash & Carry & Judicial Layout, Kanakapura Road, Bengaluru, Karnataka 560062',
+      mapsUrl: ''
+    }
+  ],
   contact: {
     email: 'chris@roadrobos.com',
     phone: '+91-9844991225'
@@ -611,6 +643,13 @@ export function mergeSiteContent(raw?: Partial<SiteContent> | null): SiteContent
         ? raw.homeSections.valuePropsCards
         : initialSiteContent.homeSections.valuePropsCards
     },
+    hubAddresses: (() => {
+      const saved = raw.hubAddresses || [];
+      if (!saved.length) return initialSiteContent.hubAddresses;
+      const seen = new Set(saved.map(h => h.hubName.trim().toLowerCase()));
+      const missingDefaults = initialSiteContent.hubAddresses.filter(h => !seen.has(h.hubName.trim().toLowerCase()));
+      return [...saved, ...missingDefaults];
+    })(),
     contact: { ...initialSiteContent.contact, ...(raw.contact || {}) },
     header: {
       ...initialSiteContent.header,
@@ -631,6 +670,30 @@ export function mergeSiteContent(raw?: Partial<SiteContent> | null): SiteContent
       whatsapp: { ...initialSiteContent.social.whatsapp, ...(raw.social?.whatsapp || {}) }
     }
   };
+}
+
+export function resolveHubLocation(siteContent: SiteContent | undefined, hubName: string): { address: string; mapsUrl: string } {
+  const cleanHub = (hubName || '').trim();
+  const entry = siteContent?.hubAddresses?.find(
+    h => h.hubName.trim().toLowerCase() === cleanHub.toLowerCase()
+  );
+  const address = entry?.address?.trim() || (cleanHub ? `RoAd RoBo's ${cleanHub}, Bengaluru, Karnataka` : siteContent?.footer?.address || '');
+  const mapsUrl = entry?.mapsUrl?.trim() || '';
+  return { address, mapsUrl };
+}
+
+export function buildHubDirectionsUrl(siteContent: SiteContent | undefined, hubName: string, isIOS: boolean): string {
+  const { address, mapsUrl } = resolveHubLocation(siteContent, hubName);
+  const coordMatch = /[?&]q=([-+]?\d+(?:\.\d+)?,\s*[-+]?\d+(?:\.\d+)?)/.exec(mapsUrl);
+  const target = coordMatch ? coordMatch[1].replace(/\s+/g, '') : address;
+  const encoded = encodeURIComponent(target);
+  if (isIOS) {
+    return `https://maps.apple.com/?daddr=${encoded}&dirflg=d`;
+  }
+  if (mapsUrl && !coordMatch && /\/maps\/dir\//i.test(mapsUrl)) {
+    return mapsUrl;
+  }
+  return `https://www.google.com/maps/dir/?api=1&destination=${encoded}&travelmode=driving`;
 }
 
 export const pressReleases: PressRelease[] = [
