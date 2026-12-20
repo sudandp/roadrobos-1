@@ -112,7 +112,7 @@ export const VIEW_TO_PATH: Record<View, string> = {
 };
 
 export const VIEW_TITLES: Record<View, string> = {
-  home: "RoAd RoBo's - Ride Smart, Rent Easy",
+  home: "Bike Rental in Bangalore | EV, Petrol & Delivery Bikes",
   privacyPolicy: "Privacy Policy | RoAd RoBo's",
   terms: "Terms of Service | RoAd RoBo's",
   cancellationPolicy: "Cancellation Policy | RoAd RoBo's",

@@ -1,9 +1,11 @@
 # ============================================================
-# RoAd RoBo's — cPanel .htaccess (Phase 4 Production Config)
-# Zero DirectorySlash 301s, WWW->non-WWW 301, genuine 404s, UTF-8 llms.txt
+# RoAd RoBo's — cPanel .htaccess (Phase 4 Hotfix)
+# Explicit root -> index.html (200), /index.html -> / (301),
+# Zero DirectorySlash 301s, WWW->non-WWW 301, genuine 404s
 # ============================================================
 
 Options -Indexes
+DirectoryIndex index.html
 DirectorySlash Off
 ErrorDocument 404 /404.html
 
@@ -24,7 +26,11 @@ ErrorDocument 404 /404.html
   RewriteCond %{HTTP_HOST} ^www\.roadrobos\.com$ [NC]
   RewriteRule ^ https://roadrobos.com%{REQUEST_URI} [L,R=301]
 
-  # 2. Permanent 301 redirects for legacy aliases
+  # 2. Redirect direct client requests for /index.html -> / (never internal rewrites)
+  RewriteCond %{THE_REQUEST} \s/+index\.html[\s?] [NC]
+  RewriteRule ^index\.html$ https://roadrobos.com/ [R=301,L]
+
+  # 3. Permanent 301 redirects for legacy aliases
   RewriteRule ^our-fleet/?$ /fleet [R=301,L]
   RewriteRule ^deals-and-offers/?$ /deals [R=301,L]
   RewriteRule ^tariff/?$ /pricing [R=301,L]
@@ -33,23 +39,26 @@ ErrorDocument 404 /404.html
   RewriteRule ^about-us/?$ /about [R=301,L]
   RewriteRule ^contact-us/?$ /contact [R=301,L]
 
-  # 3. Normalize trailing slash on non-root URLs (301 /slug/ -> /slug)
+  # 4. Normalize trailing slash on non-root URLs (301 /slug/ -> /slug)
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteRule ^(.+)/$ https://roadrobos.com/$1 [R=301,L]
 
-  # 4. Serve existing static files directly (assets, favicon, sitemap.xml, robots.txt, llms.txt, google*.html)
+  # 5. Serve homepage root directly via internal rewrite to index.html (HTTP 200)
+  RewriteRule ^$ index.html [L]
+
+  # 6. Serve existing static files directly (assets, favicon, sitemap.xml, robots.txt, llms.txt, google*.html)
   RewriteCond %{REQUEST_FILENAME} -f
   RewriteRule ^ - [L]
 
-  # 5. Serve pre-rendered static HTML for all 66 public routes + private noindex shells (direct HTTP 200)
+  # 7. Serve pre-rendered static HTML for all 65 non-root public routes + private noindex shells (direct HTTP 200)
   RewriteCond %{REQUEST_URI} ^/(.+)$
   RewriteCond %{DOCUMENT_ROOT}/_prerender/%1.html -f
   RewriteRule ^(.+)$ /_prerender/$1.html [L]
 
-  # 6. Known dynamic SPA routes (direct HTTP 200 to index.html)
-  RewriteRule ^(booking|confirmation|search|bike|admin|admin-login|admin-dashboard|manager|manager-login|portal-access|portals|service|login|loading)/?$ /index.html [L]
+  # 8. Known dynamic SPA routes (direct HTTP 200 to index.html)
+  RewriteRule ^(booking|confirmation|search|bike|admin|admin-login|admin-dashboard|manager|manager-login|portal-access|portals|service|login|loading)/?$ index.html [L]
 
-  # 7. Everything else is a genuine HTTP 404 (prevents soft 404s)
+  # 9. Everything else is a genuine HTTP 404 (prevents soft 404s)
   RewriteRule ^ - [R=404,L]
 </IfModule>
 

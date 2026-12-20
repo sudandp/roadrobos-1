@@ -161,4 +161,14 @@ test('Analytics implements persistent transaction-ID purchase deduplication', ()
 });
 
 test('Physical hubs are distinguished from service coverage areas', () => {
-  const physical = ALL_SEO_PAGES.filter(p =>
+  const physical = ALL_SEO_PAGES.filter(p => p.segment === 'location' && p.isPhysicalHub).map(p => p.areaName);
+  assert.deepEqual(physical.sort(), ['Babusapalya', 'Shivajinagar']);
+});
+
+test('Admin SEO Dashboard clearly states readiness scores are not Google rankings', () => {
+  const panelSrc = fs.readFileSync(path.join(rootDir, 'components', 'admin', 'SeoManagementPanel.tsx'), 'utf8');
+  assert.ok(panelSrc.includes('<strong>not</strong> live Google search rankings'));
+  assert.ok(panelSrc.includes('rr_seo_audit_history'));
+});
+
+console.log(`\nALL ${passed} PHASE 4 SEO REGRESSION TESTS PASSED.`);
