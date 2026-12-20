@@ -120,7 +120,7 @@ const Hero: React.FC<HeroProps> = ({
 
   return (
     <>
-      <section id="hero" className="relative bg-cover bg-center overflow-hidden" style={{ backgroundImage: "url('https://wallpapers.com/images/high/five-1920x1080-motorcycle-ducati-rkwevohcnfthpurc.webp')" }}>
+      <section id="hero" className="relative bg-cover bg-center overflow-hidden" style={{ backgroundImage: "url('/hero-bikes.webp')" }}>
         {/* Neutral Dark Overlay to preserve original wallpaper colors without green tint */}
         <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/50 to-black/30"></div>
 
