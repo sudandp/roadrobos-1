@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { type Bike, type SiteContent } from '../types';
+import { trackConversionEvent } from '../src/utils/analytics';
 import { type SeoPageConfig, SERVICE_SEO_PAGES, LOCATION_SEO_PAGES, GUIDE_SEO_PAGES } from '../src/seo/seoPages';
 import { MULTILINGUAL_SEO_PAGES, type LocalizedSeoLanding } from '../src/seo/i18nSeo';
 import { buildHubDirectionsUrl, resolveHubLocation } from '../constants';
@@ -41,6 +42,13 @@ const SeoLandingPage: React.FC<SeoLandingPageProps> = ({
   });
 
   const displayBikes = (filteredBikes.length > 0 ? filteredBikes : bikes).slice(0, 6);
+
+  useEffect(() => {
+    trackConversionEvent('view_item_list', {
+      item_list_name: page.path,
+      item_count: displayBikes.length,
+    }, page.path);
+  }, [page.path, displayBikes.length]);
   const hubInfo = hubName ? resolveHubLocation(siteContent, hubName) : null;
 
   const handleDirections = () => {

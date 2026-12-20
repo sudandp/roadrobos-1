@@ -109,14 +109,6 @@ const extraHomeSchema = JSON.stringify({
       name: "RoAd RoBo's",
       url: `${baseUrl}/`,
     },
-    {
-      '@type': 'VideoObject',
-      name: "RoAd RoBo's 3D Bike Assembly Preview",
-      description: 'Interactive 3D electric and petrol bike assembly animation for RoAd RoBo’s Bengaluru rentals.',
-      thumbnailUrl: `${baseUrl}/logo-mark.png`,
-      contentUrl: `${baseUrl}/bike-assembly-loader.mp4`,
-      uploadDate: '2026-12-20',
-    },
   ],
 });
 homeHtml = homeHtml.replace('</head>', `  <script type="application/ld+json">${extraHomeSchema}</script>\n</head>`);

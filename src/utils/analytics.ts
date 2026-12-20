@@ -7,6 +7,29 @@ declare global {
 
 let initializedMeasurementId = '';
 const recentEventTimes = new Map<string, number>();
+const PURCHASE_DEDUP_KEY = 'rr_ga_tx_dedup';
+
+function hasRecordedTransaction(txKey: string): boolean {
+  try {
+    const raw = sessionStorage.getItem(PURCHASE_DEDUP_KEY);
+    if (!raw) return false;
+    const list = JSON.parse(raw) as string[];
+    return Array.isArray(list) && list.includes(txKey);
+  } catch {
+    return false;
+  }
+}
+
+function recordTransaction(txKey: string) {
+  try {
+    const raw = sessionStorage.getItem(PURCHASE_DEDUP_KEY);
+    const list = raw ? (JSON.parse(raw) as string[]) : [];
+    const next = Array.from(new Set([...(Array.isArray(list) ? list : []), txKey])).slice(-50);
+    sessionStorage.setItem(PURCHASE_DEDUP_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function initAnalytics(measurementId?: string) {
   if (typeof window === 'undefined') return;
@@ -50,6 +73,11 @@ export function trackPageView(path: string, title: string) {
  */
 export function trackConversionEvent(eventName: string, params: Record<string, string | number | boolean> = {}, dedupKey?: string) {
   if (typeof window === 'undefined') return;
+  if ((eventName === 'purchase' || eventName === 'booking_completed') && dedupKey) {
+    const txMarker = `${eventName}:${dedupKey}`;
+    if (hasRecordedTransaction(txMarker)) return;
+    recordTransaction(txMarker);
+  }
   const key = dedupKey ? `${eventName}:${dedupKey}` : `${eventName}:${JSON.stringify(params)}`;
   const now = Date.now();
   if ((recentEventTimes.get(key) || 0) + 2000 > now) return;

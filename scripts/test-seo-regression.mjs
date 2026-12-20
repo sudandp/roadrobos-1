@@ -85,11 +85,12 @@ test('All SEO & multilingual pages have unique titles, descriptions, visible HTM
   }
 });
 
-test('Homepage index.html has exact 57-char title, Organization/WebSite/VideoObject JSON-LD, and reciprocal hreflangs', () => {
+test('Homepage index.html has exact 57-char title, Organization/WebSite JSON-LD, no VideoObject loader schema, and reciprocal hreflangs', () => {
   const home = fs.readFileSync(path.join(outDir, 'index.html'), 'utf8');
   assert.ok(home.includes('<title>Bike Rental in Bangalore | EV, Petrol &amp; Delivery Bikes</title>'));
   assert.ok(home.includes('hreflang="kn"') && home.includes('hreflang="hi"') && home.includes('hreflang="ta"'));
-  assert.ok(home.includes('"@type":"VideoObject"') && home.includes('bike-assembly-loader.mp4'));
+  assert.ok(home.includes('"@type":"Organization"') && home.includes('"@type":"WebSite"'));
+  assert.ok(!home.includes('"@type":"VideoObject"'), 'Loading animation should not be marked up as VideoObject');
   const ldMatches = [...home.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
   for (const m of ldMatches) {
     JSON.parse(m[1]);
@@ -106,6 +107,29 @@ test('Analytics calls do not pass Aadhaar, PAN, or phone PII', () => {
       assert.ok(!/aadhaar|panNumber|contactNumber|emailId/i.test(call), `Potential PII in analytics call: ${call}`);
     }
   }
+});
+
+test('Analytics implements persistent transaction-ID purchase deduplication', () => {
+  const analyticsSrc = fs.readFileSync(path.join(rootDir, 'src', 'utils', 'analytics.ts'), 'utf8');
+  assert.ok(analyticsSrc.includes('rr_ga_tx_dedup'));
+  assert.ok(analyticsSrc.includes('hasRecordedTransaction'));
+});
+
+test('Physical hubs are distinguished from service coverage areas', () => {
+  const physical = ALL_SEO_PAGES.filter(p => p.segment === 'location' && p.isPhysicalHub).map(p => p.areaName);
+  assert.deepEqual(physical.sort(), ['Babusapalya', 'Shivajinagar']);
+});
+
+test('Private views enforce meta robots noindex in App.tsx', () => {
+  const appSrc = fs.readFileSync(path.join(rootDir, 'App.tsx'), 'utf8');
+  assert.ok(appSrc.includes("'adminDashboard'") && appSrc.includes("'booking'") && appSrc.includes("'notFound'"));
+  assert.ok(appSrc.includes("'noindex, nofollow'"));
+});
+
+test('Admin SEO Dashboard clearly states readiness scores are not Google rankings', () => {
+  const panelSrc = fs.readFileSync(path.join(rootDir, 'components', 'admin', 'SeoManagementPanel.tsx'), 'utf8');
+  assert.ok(panelSrc.includes('<strong>not</strong> live Google search rankings'));
+  assert.ok(panelSrc.includes('rr_seo_audit_history'));
 });
 
 console.log(`\nALL ${passed} SEO REGRESSION TESTS PASSED.`);

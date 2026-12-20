@@ -18,6 +18,14 @@ const SeoManagementPanel: React.FC<SeoManagementPanelProps> = ({ siteContent, se
   const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<'idle' | 'saved' | 'error'>('idle');
+  const [auditHistory, setAuditHistory] = useState<{ at: string; totalPages: number; avgScore: number; duplicates: number }[]>(() => {
+    try {
+      const raw = localStorage.getItem('rr_seo_audit_history');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
 
   const allRoutes = useMemo(() => [
     { path: '/', title: 'Bike Rental in Bangalore | EV, Petrol & Delivery Bikes', description: 'Rent EV and petrol bikes in Bangalore. Affordable daily, weekly and monthly bike rentals for Swiggy, Zomato, Blinkit, Zepto riders and everyday commuters.', h1: 'Rent Bikes in Bangalore' },
@@ -110,6 +118,17 @@ const SeoManagementPanel: React.FC<SeoManagementPanelProps> = ({ siteContent, se
     a.download = `roadrobos-seo-audit-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+    const entry = {
+      at: new Date().toISOString(),
+      totalPages: auditResults.totalPages,
+      avgScore: auditResults.avgScore,
+      duplicates: auditResults.dupTitles.length + auditResults.dupDescs.length,
+    };
+    setAuditHistory(prev => {
+      const next = [entry, ...prev].slice(0, 10);
+      try { localStorage.setItem('rr_seo_audit_history', JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
   };
 
   const filteredRoutes = allRoutes.filter(r =>
@@ -299,6 +318,19 @@ const SeoManagementPanel: React.FC<SeoManagementPanelProps> = ({ siteContent, se
                 </p>
               </div>
             </div>
+            <p className="text-[11px] text-slate-500">
+              * Readiness scores measure on-page technical hygiene (title/description length, H1, canonicals, alt tags) and are <strong>not</strong> live Google search rankings.
+            </p>
+            {auditHistory.length > 0 && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                <p className="font-bold text-slate-700 mb-1.5">Recent Audit Exports</p>
+                <ul className="space-y-1 text-[11px] text-slate-600">
+                  {auditHistory.slice(0, 5).map((h, i) => (
+                    <li key={i}>{new Date(h.at).toLocaleString()} — {h.totalPages} routes · Avg {h.avgScore}/100 · {h.duplicates} duplicates</li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
         </Panel>
       )}
